@@ -129,9 +129,6 @@
               "operands": {
                 "usage": "ROW STATE",
                 "max": 2,
-                "value": {
-                  "kind": "free"
-                },
                 "positions": [
                   {
                     "name": "ROW",

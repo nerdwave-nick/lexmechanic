@@ -4,55 +4,114 @@
   "title": "lexmechanic document",
   "description": "What a lexmechanic helper prints for `__lexmechanic` (SPEC.md, Section 3). Readers must ignore fields they don't know.",
   "type": "object",
-  "required": ["lexmechanic", "helper", "cli", "domains"],
+  "required": [
+    "lexmechanic",
+    "helper",
+    "cli",
+    "domains"
+  ],
   "properties": {
-    "lexmechanic": { "const": 1, "description": "Format version." },
+    "lexmechanic": {
+      "const": 1,
+      "description": "Format version."
+    },
     "helper": {
       "type": "object",
-      "required": ["name"],
+      "required": [
+        "name"
+      ],
       "properties": {
-        "name": { "type": "string", "minLength": 1, "description": "The program's command name." },
-        "title": { "type": "string", "description": "A human name." },
-        "version": { "type": "string", "description": "The helper's own version." }
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The program's command name."
+        },
+        "title": {
+          "type": "string",
+          "description": "A human name."
+        },
+        "version": {
+          "type": "string",
+          "description": "The helper's own version."
+        }
       }
     },
-    "cli": { "$ref": "#/$defs/nwcliDescription" },
+    "cli": {
+      "$ref": "#/$defs/nwcliDescription"
+    },
     "domains": {
       "type": "array",
-      "items": { "$ref": "#/$defs/domain" }
+      "items": {
+        "$ref": "#/$defs/domain"
+      }
     }
   },
   "$defs": {
     "path": {
       "type": "array",
       "minItems": 1,
-      "items": { "type": "string", "minLength": 1 },
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
       "description": "A command's position below the helper: the words typed after its name."
     },
     "domain": {
       "type": "object",
-      "required": ["path"],
+      "required": [
+        "path"
+      ],
       "properties": {
         "path": {
           "$ref": "#/$defs/path",
           "maxItems": 1,
-          "not": { "prefixItems": [{ "enum": ["get", "set", "watch"] }] },
+          "not": {
+            "prefixItems": [
+              {
+                "enum": [
+                  "get",
+                  "set",
+                  "watch"
+                ]
+              }
+            ]
+          },
           "description": "The domain's top-level command."
         },
         "state": {
           "type": "object",
-          "required": ["get"],
+          "required": [
+            "get"
+          ],
           "properties": {
-            "get": { "$ref": "#/$defs/path" },
-            "set": { "$ref": "#/$defs/path" },
-            "keyed": { "type": "boolean", "default": false }
+            "get": {
+              "$ref": "#/$defs/path"
+            },
+            "set": {
+              "$ref": "#/$defs/path"
+            },
+            "keyed": {
+              "type": "boolean",
+              "default": false
+            }
           }
         },
         "actions": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/path",
-            "not": { "prefixItems": [true, { "enum": ["get", "set", "watch"] }] }
+            "not": {
+              "prefixItems": [
+                true,
+                {
+                  "enum": [
+                    "get",
+                    "set",
+                    "watch"
+                  ]
+                }
+              ]
+            }
           }
         }
       }
@@ -60,73 +119,207 @@
     "nwcliDescription": {
       "description": "An nwcli machine-readable description, format 1 (github.com/nerdwave-nick/nwcli).",
       "type": "object",
-      "required": ["nwcli", "command"],
+      "required": [
+        "nwcli",
+        "command"
+      ],
       "properties": {
-        "nwcli": { "const": 1 },
-        "command": { "$ref": "#/$defs/command" }
+        "nwcli": {
+          "const": 1
+        },
+        "command": {
+          "$ref": "#/$defs/command"
+        }
       }
     },
     "command": {
       "type": "object",
-      "required": ["name"],
+      "required": [
+        "name"
+      ],
       "properties": {
-        "name": { "type": "string", "minLength": 1 },
-        "summary": { "type": "string" },
-        "description": { "type": "string" },
-        "example": { "type": "string" },
-        "path": { "type": "array", "items": { "type": "string" } },
-        "operands": { "$ref": "#/$defs/operands" },
-        "flags": { "type": "array", "items": { "$ref": "#/$defs/flag" } },
-        "commands": { "type": "array", "items": { "$ref": "#/$defs/command" } }
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "summary": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "example": {
+          "type": "string"
+        },
+        "path": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "operands": {
+          "$ref": "#/$defs/operands"
+        },
+        "flags": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/flag"
+          }
+        },
+        "commands": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/command"
+          }
+        }
       }
     },
     "operands": {
       "type": "object",
-      "required": ["usage", "max", "value"],
+      "required": [
+        "usage",
+        "max"
+      ],
       "properties": {
-        "usage": { "type": "string" },
-        "max": { "type": "integer", "minimum": -1, "description": "-1 for any number." },
-        "value": { "$ref": "#/$defs/value" },
+        "usage": {
+          "type": "string"
+        },
+        "max": {
+          "type": "integer",
+          "minimum": -1,
+          "description": "-1 for any number."
+        },
+        "value": {
+          "$ref": "#/$defs/value",
+          "description": "Operands without a position of their own; omitted when every allowed operand has a position."
+        },
         "positions": {
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["name", "value"],
+            "required": [
+              "name",
+              "value"
+            ],
             "properties": {
-              "name": { "type": "string", "minLength": 1 },
-              "value": { "$ref": "#/$defs/value" }
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "value": {
+                "$ref": "#/$defs/value"
+              }
             }
           }
         },
-        "conflicts": { "type": "array", "items": { "type": "string" } }
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       }
     },
     "flag": {
       "type": "object",
-      "required": ["name", "repeat"],
+      "required": [
+        "name",
+        "repeat"
+      ],
       "properties": {
-        "name": { "type": "string", "minLength": 1 },
-        "short": { "type": "string", "minLength": 1, "maxLength": 4 },
-        "usage": { "type": "string" },
-        "placeholder": { "type": "string" },
-        "switch": { "type": "boolean" },
-        "value": { "$ref": "#/$defs/value" },
-        "repeat": { "enum": ["once", "many"] },
-        "fields": { "type": "array", "items": { "$ref": "#/$defs/flag" } },
-        "inherited": { "type": "boolean" }
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "short": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4
+        },
+        "usage": {
+          "type": "string"
+        },
+        "placeholder": {
+          "type": "string"
+        },
+        "switch": {
+          "type": "boolean"
+        },
+        "value": {
+          "$ref": "#/$defs/value"
+        },
+        "repeat": {
+          "enum": [
+            "once",
+            "many"
+          ]
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/flag"
+          }
+        },
+        "inherited": {
+          "type": "boolean"
+        }
       }
     },
     "value": {
       "type": "object",
-      "required": ["kind"],
+      "required": [
+        "kind"
+      ],
       "properties": {
-        "kind": { "enum": ["free", "path", "dir", "choice", "dynamic"] },
-        "choices": { "type": "array", "items": { "type": "string" } },
-        "completer": { "type": "string", "minLength": 1 }
+        "kind": {
+          "enum": [
+            "free",
+            "path",
+            "dir",
+            "choice",
+            "dynamic"
+          ]
+        },
+        "choices": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "completer": {
+          "type": "string",
+          "minLength": 1
+        }
       },
       "allOf": [
-        { "if": { "properties": { "kind": { "const": "choice" } } }, "then": { "required": ["choices"] } },
-        { "if": { "properties": { "kind": { "const": "dynamic" } } }, "then": { "required": ["completer"] } }
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "choice"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "choices"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "dynamic"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "completer"
+            ]
+          }
+        }
       ]
     }
   }
