@@ -17,10 +17,11 @@ import (
 
 // Exit statuses (SPEC.md, Section 6.1).
 const (
-	ExitOK          = 0
-	ExitFailed      = 1
-	ExitUsage       = 2
-	ExitUnconfirmed = 3
+	ExitOK           = 0
+	ExitFailed       = 1
+	ExitUsage        = 2
+	ExitUnconfirmed  = 3
+	ExitNeedsConsent = 4
 )
 
 // Main runs the lexmechanic with the given arguments (without the program
@@ -73,8 +74,7 @@ func (p *Program) run(ctx context.Context, args []string, stdout, stderr io.Writ
 		return p.runLex(ctx, parsed, stdout, stderr)
 	}
 	if forward && p.Daemon != nil {
-		mayChange := parsed.Path[1] != VerbScan
-		code, res := p.Daemon.forward(ctx, p.Name, args, stdout, stderr, mayChange, false)
+		code, res := p.Daemon.forward(ctx, p.Name, args, stdout, stderr, mayChange(parsed), false)
 		switch {
 		case res != absent:
 			return code
@@ -108,6 +108,32 @@ func (p *Program) runSpirit(ctx context.Context, parsed *nwcli.Parsed, stdout, s
 		}
 		return ExitFailed
 	}
+	// settle ends an enact or an incantation.
+	settle := func(err error) int {
+		if question, ok := asks(err); ok {
+			if given(parsed, FlagConsent) {
+				return fail(fmt.Errorf("asks for consent although it was given: %s", question))
+			}
+			if question == "" {
+				question = fmt.Sprintf("%s %s needs consent.", s.Name, verb)
+			}
+			fmt.Fprintln(stdout, question)
+			fmt.Fprintf(stderr, "%s: %s %s: nothing was changed; speak it again with --%s to go ahead\n", p.Name, s.Name, verb, FlagConsent)
+			return ExitNeedsConsent
+		}
+		var f foreseen
+		switch {
+		case err == nil:
+			return ExitOK
+		case errors.As(err, &f) && given(parsed, FlagForesee):
+			if f != "" {
+				fmt.Fprintln(stdout, string(f))
+			}
+			return ExitOK
+		}
+		return fail(err)
+	}
+	ctx = withFlags(ctx, parsed)
 	usage := func(format string, a ...any) int {
 		fmt.Fprintf(stderr, "%s: %s %s: %s\n", p.Name, s.Name, verb, fmt.Sprintf(format, a...))
 		return ExitUsage
@@ -138,10 +164,7 @@ func (p *Program) runSpirit(ctx context.Context, parsed *nwcli.Parsed, stdout, s
 		if err := checkValue(s.omenName(), s.Omen, omen); err != nil {
 			return usage("%v", err)
 		}
-		if err := s.Enact(ctx, ops[:len(s.Facets)], omen); err != nil {
-			return fail(err)
-		}
-		return ExitOK
+		return settle(s.Enact(ctx, ops[:len(s.Facets)], omen))
 	}
 	i := slices.IndexFunc(s.Incantations, func(i *Incantation) bool { return i.Name == verb })
 	incantation := s.Incantations[i]
@@ -155,10 +178,7 @@ func (p *Program) runSpirit(ctx context.Context, parsed *nwcli.Parsed, stdout, s
 			return usage("%v", err)
 		}
 	}
-	if err := incantation.Run(ctx, ops); err != nil {
-		return fail(err)
-	}
-	return ExitOK
+	return settle(incantation.Run(ctx, ops))
 }
 
 func checkFacets(s *Spirit, values []string) error {

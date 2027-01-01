@@ -49,6 +49,15 @@ type Daemon struct {
 	// RequestTimeout bounds a forwarded command (default 2 minutes).
 	// Completion always gets 500ms and then completes locally.
 	RequestTimeout time.Duration
+
+	identity string // replaces buildIdentity in tests
+}
+
+func (d *Daemon) build() (string, error) {
+	if d.identity != "" {
+		return d.identity, nil
+	}
+	return buildIdentity()
 }
 
 type inDaemonKey struct{}
@@ -110,15 +119,19 @@ func (d *Daemon) privateDir(path string) error {
 }
 
 // request and response are the daemon's protocol: one JSON object each way
-// per connection.
+// per connection. The daemon only speaks commands of its own build: another
+// one may know other commands, or mean something else by them.
 type request struct {
-	Args []string `json:"args"`
+	Build string   `json:"build"`
+	Args  []string `json:"args"`
 }
 
 type response struct {
 	Stdout string `json:"stdout"`
 	Stderr string `json:"stderr"`
 	Code   int    `json:"code"`
+	// OtherBuild refuses a request from another build; nothing was run.
+	OtherBuild bool `json:"other-build,omitempty"`
 }
 
 const maxRequest = 1 << 20
@@ -136,6 +149,14 @@ const (
 // answering midway.
 func (d *Daemon) forward(ctx context.Context, name string, args []string, stdout, stderr io.Writer, mayChange, completion bool) (int, forwardResult) {
 	path := d.socket(name)
+	build, err := d.build()
+	if err != nil {
+		if completion {
+			return 0, absent
+		}
+		fmt.Fprintf(stderr, "%s: %v\n", name, err)
+		return ExitFailed, failed
+	}
 	dialer := net.Dialer{Timeout: d.dialTimeout()}
 	conn, err := dialer.DialContext(ctx, "unix", path)
 	if err != nil {
@@ -177,12 +198,19 @@ func (d *Daemon) forward(ctx context.Context, name string, args []string, stdout
 		}
 		return ExitFailed, failed
 	}
-	if err := json.NewEncoder(conn).Encode(request{Args: args}); err != nil {
+	if err := json.NewEncoder(conn).Encode(request{Build: build, Args: args}); err != nil {
 		return lost("sending to", err)
 	}
 	var resp response
 	if err := json.NewDecoder(bufio.NewReader(io.LimitReader(conn, 64*maxRequest))).Decode(&resp); err != nil {
 		return lost("no answer from", err)
+	}
+	if resp.OtherBuild {
+		if completion {
+			return 0, absent
+		}
+		fmt.Fprintf(stderr, "%s: the running daemon is a different build than this command; restart the daemon ('%s %s serve')\n", name, name, Namespace)
+		return ExitFailed, failed
 	}
 	io.WriteString(stdout, resp.Stdout)
 	io.WriteString(stderr, resp.Stderr)
@@ -201,6 +229,10 @@ func (p *Program) Serve(ctx context.Context) error {
 		return err
 	}
 	d := p.Daemon
+	build, err := d.build()
+	if err != nil {
+		return err
+	}
 	path := d.socket(p.Name)
 	if err := d.privateDir(path); err != nil {
 		return err
@@ -293,7 +325,7 @@ func (p *Program) Serve(ctx context.Context) error {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			p.answer(ctx, conn)
+			p.answer(ctx, conn, build)
 			mu.Lock()
 			delete(conns, conn)
 			mu.Unlock()
@@ -318,7 +350,7 @@ func temporary(err error) bool {
 		errors.Is(err, syscall.ECONNABORTED) || errors.Is(err, syscall.EINTR) || errors.Is(err, syscall.ENOBUFS)
 }
 
-func (p *Program) answer(ctx context.Context, conn net.Conn) {
+func (p *Program) answer(ctx context.Context, conn net.Conn, build string) {
 	defer conn.Close()
 	if err := samePeer(conn); err != nil {
 		return
@@ -329,6 +361,11 @@ func (p *Program) answer(ctx context.Context, conn net.Conn) {
 		return
 	}
 	conn.SetReadDeadline(time.Time{})
+	if req.Build != build {
+		conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		json.NewEncoder(conn).Encode(response{OtherBuild: true})
+		return
+	}
 	var stdout, stderr bytes.Buffer
 	code := p.runGuarded(ctx, req.Args, &stdout, &stderr)
 	conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
@@ -345,11 +382,10 @@ func (p *Program) runGuarded(ctx context.Context, args []string, stdout, stderr 
 		}
 		fmt.Fprintf(os.Stderr, "%s: panic in %q: %v\n%s", p.Name, args, r, debug.Stack())
 		fmt.Fprintf(stderr, "%s: internal error: %v (see the daemon's log)\n", p.Name, r)
-		code = ExitUnconfirmed // a change may have happened before the panic
+		code = ExitFailed
 		if root, err := p.Command(); err == nil {
-			path := root.Route(args).Path
-			if len(path) < 2 || path[1] == VerbScan {
-				code = ExitFailed
+			if parsed, err := root.Parse(args); err == nil && mayChange(parsed) {
+				code = ExitUnconfirmed // a change may have happened before the panic
 			}
 		}
 	}()

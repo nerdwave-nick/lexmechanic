@@ -77,6 +77,9 @@ rules, so a name means one thing and is never guessed at run time.
 **Explicit verbs.** A machine-spirit is read only with `scan` and changed
 only with `enact`. A bare `<lm> <spirit>` MAY print its help.
 
+**Flags.** `enact` and the incantations take `--consent`, and MAY take
+`--foresee` (Section 6.5). Both are switches. `scan` takes neither.
+
 A machine-spirit without `scan` cannot be read, as in servitor. One without
 `enact` can only be read.
 
@@ -220,6 +223,7 @@ $ quad-cortex __complete bypass scan ''
 | 1 | failed: nothing changed, or the lexmechanic can't tell (message on stderr) |
 | 2 | usage error |
 | 3 | unconfirmed: the change may or may not have happened; the cogitator MUST NOT blindly speak it again |
+| 4 | needs consent: nothing changed, and stdout holds the question (Section 6.5) |
 
 ### 6.2 scan
 
@@ -247,6 +251,48 @@ holds for every command: `lex expound` never needs the daemon, and exit
 statuses are the same. When no daemon runs, a command either performs the
 work itself or fails with a message saying how to start the daemon.
 
+After an upgrade, the daemon may still be the old program. A command MUST
+NOT be performed by a daemon of another build: it fails with status 1, and a
+message on stderr says to restart the daemon.
+
+### 6.5 Consent
+
+Some commands have a consequence their master should agree to first, such as
+recalling a preset while the current one has unsaved changes. Such a command
+asks instead of acting:
+
+```
+$ quad-cortex preset next
+Recalling another preset discards the unsaved changes to "Lead".
+$ echo $?
+4
+$ quad-cortex preset next --consent
+```
+
+- **Asking.** The command changes nothing, prints its question as one line on
+  stdout and exits 4. It asks only when the consequence is real: with nothing
+  to lose, it acts at once.
+- **`--consent`** makes the command go ahead without asking. It then never
+  exits 4. A command that may ask MUST take it.
+- **`--foresee`** changes nothing and says what the command would do. It exits
+  4 with the question where the command would ask. It fails as the command
+  would, as far as that can be known. Otherwise it exits 0, and MAY print one
+  line saying what would happen. With `--consent` as well, it foresees the
+  command as if consent had been given. A command that may ask SHOULD take
+  it, and a command that takes it MUST take `--consent`.
+
+A lexmechanic never prompts by itself, because it can't know who spoke: a
+terminal, a cogitator's window or a hotkey. Asking is the cogitator's part:
+- On status 4 it puts the question to its master and speaks the command again
+  with `--consent` only if they agree.
+- If it can't ask, it takes that as a refusal and reports the question.
+- It MUST NOT add `--consent` on its own, without having asked or having been
+  told beforehand to consent.
+- Before a sequence of commands it SHOULD foresee those that take `--foresee`
+  and gather every consent first, so a refusal leaves nothing half done. What
+  it foresaw may have changed by the time it speaks the command, so it MUST
+  still be ready for status 4.
+
 ## 7. servitor (informative)
 
 How servitor can use a lexicon:
@@ -262,6 +308,11 @@ How servitor can use a lexicon:
   with its operands as inscriptions.
 - **servitor's cogitator** shows the machine-spirits, their help texts and
   their omens, taken from the grammar and from `__complete`.
+
+- **Consent** is asked where the invocation can be answered: as text when a
+  terminal attends, in the cogitator when it was invoked there, and otherwise
+  through a window such as `logis --dmenu`. Where nothing can ask, or consent
+  is refused, the invocation is reverted.
 
 How a rite names a lexmechanic's machine-spirit is servitor's decision, not
 part of this contract.

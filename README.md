@@ -60,6 +60,25 @@ against their range and step, and the number of facets. A handler returns
 an error wrapping `ErrUnconfirmed` when it can't tell whether a change
 happened (exit status 3).
 
+A handler whose change has a consequence the user should agree to returns
+`NeedsConsent` with a question, before changing anything. The command prints
+the question and exits with status 4, and its caller repeats it with
+`--consent`. Setting `Foresees` also offers `--foresee`, which only says what
+would happen:
+
+```go
+Foresees: true,
+Enact: func(ctx context.Context, _ []string, omen string) error {
+	if rig.Dirty() && !lexmechanic.Consented(ctx) {
+		return lexmechanic.NeedsConsent("Recalling discards your unsaved changes.")
+	}
+	if lexmechanic.Foreseeing(ctx) {
+		return lexmechanic.Foreseen("Recalls preset " + omen + ".")
+	}
+	return rig.Recall(ctx, omen)
+},
+```
+
 ## Status
 
 Draft, format version 1. The first lexmechanic, for the Neural DSP Quad
@@ -68,7 +87,7 @@ Cortex, lives in [lexmechanics/quad-cortex](lexmechanics/quad-cortex).
 ## Contents
 
 - [SPEC.md](SPEC.md): the contract: command shape, facets, the lexicon,
-  enlistment, completion, exit status.
+  enlistment, completion, exit status, consent.
 - [CONTEXT.md](CONTEXT.md): the vocabulary.
 - [docs/adr](docs/adr): why it's shaped this way.
 - Package `lexmechanic`: the `Lexicon` and `Enlistment` types and their

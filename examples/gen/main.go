@@ -42,10 +42,10 @@ func main() {
 			{Name: "scene", Summary: "The active scene of the loaded preset",
 				Omen: lexmechanic.Choice("A", "B", "C", "D", "E", "F", "G", "H"), OmenName: "SCENE", Scan: scan, Enact: enact},
 			{Name: "preset", Summary: "The loaded preset's position in its setlist",
-				Omen: lexmechanic.Number(nwcli.AtLeast(0).Every(1)), OmenName: "POSITION", Scan: scan, Enact: enact,
+				Omen: lexmechanic.Number(nwcli.AtLeast(0).Every(1)), OmenName: "POSITION", Scan: scan, Enact: enact, Foresees: true,
 				Incantations: []*lexmechanic.Incantation{
-					{Name: "next", Summary: "Recall the next preset in the setlist", Run: incant},
-					{Name: "previous", Summary: "Recall the previous preset in the setlist", Run: incant},
+					{Name: "next", Summary: "Recall the next preset in the setlist", Run: incant, Foresees: true},
+					{Name: "previous", Summary: "Recall the previous preset in the setlist", Run: incant, Foresees: true},
 				}},
 			{Name: "mute", Summary: "A row's output mute; inputs can't be muted directly",
 				Facets: []lexmechanic.Facet{row}, Omen: onOff, OmenName: "STATE", Scan: scan, Enact: enact},
