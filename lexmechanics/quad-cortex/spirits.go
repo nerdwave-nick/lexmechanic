@@ -46,15 +46,20 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 		})
 		return out, err
 	}
-	// edit is with for a change to the live preset. It writes nothing when
-	// the unit already shows the omen: the unit answers no such write, which
-	// would then be waited for in vain.
-	edit := func(ctx context.Context, shows func(device) bool, fn func(device) error) error {
-		return with(ctx, func(d device) error {
-			if shows(d) {
-				return nil
-			}
-			r.edited() // also now: another command may recall before fn returns
+	// change is with for a command that changes something. Only one is under
+	// way at a time, so that what one decides by what the unit shows still
+	// holds when it writes: a preset being recalled may bring other omens.
+	change := func(ctx context.Context, fn func(device) error) error {
+		release, err := r.turn(ctx)
+		if err != nil {
+			return err
+		}
+		defer release()
+		return with(ctx, fn)
+	}
+	// edit is change for the live preset.
+	edit := func(ctx context.Context, fn func(device) error) error {
+		return change(ctx, func(d device) error {
 			defer r.edited()
 			return fn(d)
 		})
@@ -63,7 +68,7 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 	// one. Recalling discards unsaved changes, so it asks for consent first
 	// when there are any.
 	recall := func(ctx context.Context, target func(now int) (int, error)) error {
-		return with(ctx, func(d device) error {
+		return change(ctx, func(d device) error {
 			p := d.Preset()
 			if p.Setlist == "" {
 				return errors.New("the loaded preset's setlist is unknown")
@@ -128,12 +133,7 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 					if err != nil {
 						return err
 					}
-					return with(ctx, func(d device) error {
-						if d.Scene() == s {
-							return nil
-						}
-						return d.SetScene(ctx, s)
-					})
+					return change(ctx, func(d device) error { return d.SetScene(ctx, s) })
 				},
 			},
 			{
@@ -177,8 +177,7 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 					if err != nil {
 						return err
 					}
-					return edit(ctx, func(d device) bool { return d.OutputMuted(rw) == (omen == "on") },
-						func(d device) error { return d.SetOutputMuted(ctx, rw, omen == "on") })
+					return edit(ctx, func(d device) error { return d.SetOutputMuted(ctx, rw, omen == "on") })
 				},
 			},
 			{
@@ -196,8 +195,7 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 					if err != nil {
 						return err
 					}
-					return edit(ctx, func(d device) bool { return d.NoiseGate(rw) == (omen == "on") },
-						func(d device) error { return d.SetNoiseGate(ctx, rw, omen == "on") })
+					return edit(ctx, func(d device) error { return d.SetNoiseGate(ctx, rw, omen == "on") })
 				},
 			},
 			{
@@ -221,8 +219,15 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 					if err != nil {
 						return err
 					}
-					return edit(ctx, func(d device) bool { b, ok := d.Block(c); return ok && b.Bypassed == (omen == "on") },
-						func(d device) error { return d.SetBypass(ctx, c, omen == "on") })
+					return edit(ctx, func(d device) error {
+						// The unit answers no bypass that changes nothing, and the
+						// write would be waited for in vain. It tells of every
+						// bypass changed on the unit itself, so what it shows is so.
+						if b, ok := d.Block(c); ok && b.Bypassed == (omen == "on") {
+							return nil
+						}
+						return d.SetBypass(ctx, c, omen == "on")
+					})
 				},
 			},
 			{
@@ -258,11 +263,7 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 					if err != nil {
 						return err
 					}
-					return edit(ctx, func(d device) bool {
-						b, _ := d.Block(c)
-						now, ok := b.Params[index]
-						return ok && float32(now) == float32(v)
-					}, func(d device) error { return d.SetParameter(ctx, c, index, v) })
+					return edit(ctx, func(d device) error { return d.SetParameter(ctx, c, index, v) })
 				},
 			},
 			{
