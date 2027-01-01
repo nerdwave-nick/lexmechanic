@@ -47,11 +47,14 @@ func (s session) Close() error {
 }
 
 func toBlock(b quadcortex.Block) block {
-	params := make(map[int]float64, len(b.Params))
+	params, sources := make(map[int]float64, len(b.Params)), map[int][]quadcortex.Source{}
 	for _, p := range b.Params {
 		params[p.Index] = p.Value
+		if p.Sources != nil {
+			sources[p.Index] = p.Sources
+		}
 	}
-	return block{Cell: b.Cell, Model: b.Model, Bypassed: b.Bypassed, Params: params}
+	return block{Cell: b.Cell, Model: b.Model, Bypassed: b.Bypassed, Params: params, Sources: sources}
 }
 
 var errUnitBusy = errors.New("another quad-cortex holds the unit (is the daemon running under a different socket?)")

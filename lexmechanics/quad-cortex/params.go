@@ -7,9 +7,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	quadcortex "github.com/nerdwave-nick/go-quadcortex/coros4.2.0"
+	"github.com/nerdwave-nick/lexmechanic"
 	"github.com/nerdwave-nick/nwcli"
 )
 
@@ -18,9 +20,130 @@ import (
 // what param reads and sets: -63 (dB), "LP", and not 0.486. A parameter whose
 // scale the catalogue doesn't tell keeps its 0 to 1.
 
+// param is a parameter of a block in the grid: what the catalogue tells of it,
+// and for one that chooses a sidechain source what it offers in this preset.
+type param struct {
+	quadcortex.ParamInfo
+	sources []quadcortex.Source
+}
+
+// sourceName is how a source is written: a block by its cell, for several
+// may have one name, and every other by the unit's name for it.
+func sourceName(s quadcortex.Source) string {
+	if s.IsBlock {
+		return s.Cell.String()
+	}
+	return s.Name
+}
+
+// errNoSources tells that the unit has not sent what p offers.
+func errNoSources(p param) error {
+	return fmt.Errorf("the unit hasn't told which sources %s offers in this preset", p.Name)
+}
+
+// at is the source that the wire value v stands for.
+func (p param) at(v float64) (string, error) {
+	if len(p.sources) == 0 {
+		return "", errNoSources(p)
+	}
+	if math.IsNaN(v) { // the list changed, and the value for it is being read
+		return "", fmt.Errorf("the sources of %s just changed and are being read anew; try again in a moment", p.Name)
+	}
+	k, ok := quadcortex.Param{Value: v, Sources: p.sources}.Source()
+	if !ok {
+		return "", fmt.Errorf("%s stands at none of the sources it offers", p.Name)
+	}
+	name := sourceName(p.sources[k])
+	if p.ambiguous(name) {
+		return "", fmt.Errorf("%s offers several sources called %q", p.Name, name)
+	}
+	return name, nil
+}
+
+// ambiguous reports whether several sources go by name.
+func (p param) ambiguous(name string) bool {
+	n := 0
+	for _, s := range p.sources {
+		if sourceName(s) == name {
+			n++
+		}
+	}
+	return n > 1
+}
+
+// stands makes sure that the source just written is the one meant. It is
+// written as a position in the unit's list, and when a block was added or
+// removed on the unit a moment before, a new list is still to come: it is
+// waited for, and the source written anew where it moved.
+func (r *rig) stands(ctx context.Context, d device, c quadcortex.Cell, word, omen string) error {
+	unsure := func(why error) error {
+		return fmt.Errorf("%w: the sources changed while one was set: %w", lexmechanic.ErrUnconfirmed, why)
+	}
+	rewritten := false
+	for until := time.Now().Add(r.relist); ; {
+		over := time.Now().After(until)
+		b, p, err := parameter(ctx, d, c, word)
+		shown := ""
+		if err == nil {
+			shown, err = p.at(b.Params[p.Index])
+		}
+		switch {
+		case err == nil && shown == omen:
+			if over {
+				return nil
+			}
+		case len(p.sources) == 0: // the preset is being read anew
+			if over {
+				return unsure(err)
+			}
+		case rewritten:
+			return unsure(fmt.Errorf("%s moved again", omen))
+		default:
+			v, err := p.choose(omen)
+			if err != nil { // it is offered no more
+				return unsure(err)
+			}
+			if err := d.SetParameter(ctx, c, p.Index, v); err != nil {
+				return err
+			}
+			rewritten, until = true, time.Now().Add(r.relist)
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("%w: %w", lexmechanic.ErrUnconfirmed, ctx.Err())
+		case <-d.Done():
+			return fmt.Errorf("%w: %w", lexmechanic.ErrUnconfirmed, d.Err())
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}
+
+// choose is the wire value of the source written as omen.
+func (p param) choose(omen string) (float64, error) {
+	if len(p.sources) == 0 {
+		return 0, errNoSources(p)
+	}
+	if p.ambiguous(omen) {
+		return 0, fmt.Errorf("%s offers several sources called %q", p.Name, omen)
+	}
+	var told []string
+	for k, s := range p.sources {
+		if sourceName(s) == omen {
+			return quadcortex.Param{Sources: p.sources}.EncodeSource(k)
+		}
+		if s.IsBlock {
+			told = append(told, fmt.Sprintf("%v (%s)", s.Cell, s.Name))
+		} else {
+			told = append(told, s.Name)
+		}
+	}
+	return 0, usageError(fmt.Sprintf("%s is one of: %s", p.Name, strings.Join(told, ", ")))
+}
+
 // parameter finds the parameter that word names, by its name or its index, in
 // the block at c.
-func parameter(ctx context.Context, d device, c quadcortex.Cell, word string) (b block, p quadcortex.ParamInfo, err error) {
+func parameter(ctx context.Context, d device, c quadcortex.Cell, word string) (b block, p param, err error) {
 	if _, ok := d.Block(c); !ok {
 		return b, p, fmt.Errorf("no block at %v", c)
 	}
@@ -46,13 +169,13 @@ func parameter(ctx context.Context, d device, c quadcortex.Cell, word string) (b
 		return b, p, usageError(fmt.Sprintf("%s has no parameter %q%s", blockName(m, c), word, known(m, paramNames(m))))
 	}
 	if index < len(m.Params) {
-		p = m.Params[index]
+		p = param{ParamInfo: m.Params[index], sources: b.Sources[index]}
 		if !p.Settable() {
 			return b, p, usageError(fmt.Sprintf("%s of %s is not a value to read or set", p.Name, blockName(m, c)))
 		}
 		return b, p, nil
 	}
-	return b, quadcortex.ParamInfo{Index: index, Name: "parameter " + strconv.Itoa(index)}, nil
+	return b, param{ParamInfo: quadcortex.ParamInfo{Index: index, Name: "parameter " + strconv.Itoa(index)}}, nil
 }
 
 func blockName(m quadcortex.ModelInfo, c quadcortex.Cell) string {
@@ -129,7 +252,7 @@ func typed(name string) string {
 }
 
 // decimals is how many decimals a value of p is shown with at most.
-func decimals(p quadcortex.ParamInfo) int {
+func decimals(p param) int {
 	switch span := p.Max - p.Min; {
 	case p.Integer && span >= 20: // the unit shows it without decimals
 		return 0
@@ -144,8 +267,10 @@ func decimals(p quadcortex.ParamInfo) int {
 // shownValue is what p shows at the wire value v: a label, or the shortest
 // decimal that stands for the same wire value, so that what was set is what is
 // read. A value turned to on the unit may have no such decimal; it is rounded.
-func shownValue(p quadcortex.ParamInfo, v float64) (string, error) {
+func shownValue(p param, v float64) (string, error) {
 	switch {
+	case p.Dynamic:
+		return p.at(v)
 	case len(p.Labels) > 0:
 		if l, ok := p.LabelAt(v); ok {
 			return l, nil
@@ -189,7 +314,10 @@ func near(a, b float64) bool {
 
 // wireValue is the wire value of p for the omen, which must be written as
 // shownValue shows it: whoever set it compares the two.
-func wireValue(p quadcortex.ParamInfo, omen string) (float64, error) {
+func wireValue(p param, omen string) (float64, error) {
+	if p.Dynamic {
+		return p.choose(omen)
+	}
 	if len(p.Labels) > 0 {
 		if !slices.Contains(p.Labels, omen) {
 			return 0, usageError(fmt.Sprintf("%s is one of: %s", p.Name, strings.Join(p.Labels, ", ")))
@@ -254,7 +382,10 @@ func wireValue(p quadcortex.ParamInfo, omen string) (float64, error) {
 }
 
 // span tells the range of p in words: "from -90 to 0 dB".
-func span(p quadcortex.ParamInfo) string {
+func span(p param) string {
+	if p.Dynamic {
+		return "a source in this preset"
+	}
 	if !p.Scaled() {
 		return "from 0 to 1 (the unit doesn't tell its real scale)"
 	}
@@ -271,8 +402,8 @@ func paramCompleter(r *rig, cfg *config) nwcli.Completer {
 		}
 		var out []nwcli.Candidate
 		for i, name := range paramNames(m) {
-			p := m.Params[i]
-			if !offered(p) {
+			p := param{ParamInfo: m.Params[i]}
+			if !offered(p.ParamInfo) {
 				continue
 			}
 			told := span(p)
@@ -314,6 +445,14 @@ func valueCompleter(r *rig, cfg *config) nwcli.Completer {
 			return told
 		}
 		switch {
+		case p.Dynamic:
+			for _, s := range p.sources {
+				if s.IsBlock {
+					add(sourceName(s), s.Name)
+				} else {
+					add(s.Name, "")
+				}
+			}
 		case len(p.Labels) > 0:
 			for _, l := range p.Labels {
 				add(l, "")

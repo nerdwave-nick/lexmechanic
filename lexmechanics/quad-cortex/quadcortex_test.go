@@ -34,6 +34,8 @@ type fakeDevice struct {
 	gate       map[quadcortex.Row]bool
 	blocks     map[quadcortex.Cell]block
 	fail       error // returned by the next write
+	// afterWrite happens on the unit a moment after the next write.
+	afterWrite func()
 	// noCatalogue is why the catalogue of blocks cannot be read.
 	noCatalogue error
 	done        chan struct{}
@@ -84,6 +86,10 @@ func (f *fakeDevice) write(fn func()) error {
 	}
 	f.writes++
 	fn()
+	if after := f.afterWrite; after != nil { // once, a moment later
+		f.afterWrite = nil
+		time.AfterFunc(20*time.Millisecond, func() { defer f.lock()(); after() })
+	}
 	if f.dirtyAfter > 0 {
 		time.AfterFunc(f.dirtyAfter, func() { defer f.lock()(); f.dirty = true })
 		return nil
@@ -187,7 +193,7 @@ func quiet(string, ...any) {}
 func testRig(c *connector) *rig {
 	r := newRig(c.connect, quiet)
 	r.connectWait, r.minBackoff, r.maxBackoff, r.minSession = 500*time.Millisecond, 10*time.Millisecond, 20*time.Millisecond, 0
-	r.settle = 20 * time.Millisecond
+	r.settle, r.relist = 20*time.Millisecond, 60*time.Millisecond
 	return r
 }
 

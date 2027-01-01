@@ -261,9 +261,12 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 						if err != nil {
 							return err
 						}
-						// Written even when it seems to show that already: whether
-						// the unit tells of a knob turned on it isn't proven.
-						return d.SetParameter(ctx, c, p.Index, v)
+						// Written even when it seems to show that already: a knob
+						// being turned on the unit just now may not be told yet.
+						if err := d.SetParameter(ctx, c, p.Index, v); err != nil || !p.Dynamic {
+							return err
+						}
+						return r.stands(ctx, d, c, f[1], omen)
 					})
 				},
 			},
