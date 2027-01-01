@@ -118,17 +118,22 @@ func (p *Program) runSpirit(ctx context.Context, parsed *nwcli.Parsed, stdout, s
 				question = fmt.Sprintf("%s %s needs consent.", s.Name, verb)
 			}
 			fmt.Fprintln(stdout, question)
+			if given(parsed, FlagForesee) {
+				fmt.Fprintf(stderr, "%s: %s %s: only foreseen, nothing was changed; the command itself would ask this and need --%s\n", p.Name, s.Name, verb, FlagConsent)
+				return ExitNeedsConsent
+			}
 			fmt.Fprintf(stderr, "%s: %s %s: nothing was changed; speak it again with --%s to go ahead\n", p.Name, s.Name, verb, FlagConsent)
 			return ExitNeedsConsent
 		}
 		var f foreseen
 		switch {
-		case err == nil:
-			return ExitOK
-		case errors.As(err, &f) && given(parsed, FlagForesee):
+		case given(parsed, FlagForesee) && (err == nil || errors.As(err, &f)):
 			if f != "" {
 				fmt.Fprintln(stdout, string(f))
 			}
+			fmt.Fprintf(stderr, "%s: %s %s: only foreseen, nothing was changed\n", p.Name, s.Name, verb)
+			return ExitOK
+		case err == nil:
 			return ExitOK
 		}
 		return fail(err)

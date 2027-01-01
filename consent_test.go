@@ -50,11 +50,11 @@ func TestConsent(t *testing.T) {
 			if code, out, errOut := speak(); code != ExitNeedsConsent || out != "Discards your edits.\n" || !strings.Contains(errOut, "--consent") {
 				t.Errorf("%s %v = %d %q %q", name, command, code, out, errOut)
 			}
-			if code, out, _ := speak("--foresee"); code != ExitNeedsConsent || out != "Discards your edits.\n" {
-				t.Errorf("%s %v --foresee = %d %q", name, command, code, out)
+			if code, out, errOut := speak("--foresee"); code != ExitNeedsConsent || out != "Discards your edits.\n" || !strings.Contains(errOut, "only foreseen") {
+				t.Errorf("%s %v --foresee = %d %q %q", name, command, code, out, errOut)
 			}
-			if code, out, _ := speak("--foresee", "--consent"); code != ExitOK || out != "Would change it.\n" {
-				t.Errorf("%s %v --foresee --consent = %d %q", name, command, code, out)
+			if code, out, errOut := speak("--foresee", "--consent"); code != ExitOK || out != "Would change it.\n" || !strings.Contains(errOut, "only foreseen") {
+				t.Errorf("%s %v --foresee --consent = %d %q %q", name, command, code, out, errOut)
 			}
 			if changed != 0 {
 				t.Errorf("%s %v changed something without consent", name, command)

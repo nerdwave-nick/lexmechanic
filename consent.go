@@ -44,7 +44,8 @@ func Consented(ctx context.Context) bool { return ctx.Value(consentedKey{}) != n
 func Foreseeing(ctx context.Context) bool { return ctx.Value(foreseeingKey{}) != nil }
 
 // Foreseen is what a handler returns while Foreseeing, to say in one line
-// what the command would do. The command prints it and exits with status 0.
+// what the command would do, worded as such: `Would recall preset 4.` The
+// command prints it and exits with status 0.
 func Foreseen(what string) error { return foreseen(oneLine(what)) }
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }

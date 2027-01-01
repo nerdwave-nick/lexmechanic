@@ -59,6 +59,9 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 			if err != nil {
 				return err
 			}
+			if pos == p.Position && lexmechanic.Foreseeing(ctx) {
+				return lexmechanic.Foreseen("Would change nothing: that preset is already loaded.")
+			}
 			if pos == p.Position {
 				return nil // already loaded: recalling again would discard unsaved changes
 			}
@@ -70,7 +73,7 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 				return lexmechanic.NeedsConsent(fmt.Sprintf("Recalling another preset discards the unsaved changes to %s.", name))
 			}
 			if lexmechanic.Foreseeing(ctx) {
-				return lexmechanic.Foreseen(fmt.Sprintf("Recalls the preset at position %d of %q.", pos, path.Base(p.Setlist)))
+				return lexmechanic.Foreseen(fmt.Sprintf("Would recall the preset at position %d of %q.", pos, path.Base(p.Setlist)))
 			}
 			p.Position = pos
 			return d.RecallPreset(ctx, p)

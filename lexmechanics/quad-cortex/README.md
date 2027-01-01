@@ -23,7 +23,7 @@ quad-cortex connection enact paused     # release the unit for Cortex Control
 | Machine-spirit | Facets | Omens | Hardware |
 |---|---|---|---|
 | `scene` | | A–H | confirmed |
-| `preset` | | position in the setlist, from 0; incantations `next`, `previous` | from captures |
+| `preset` | | position in the setlist, from 0; incantations `next`, `previous` | confirmed |
 | `mute` | ROW | on, off (the row's output) | confirmed |
 | `gate` | ROW | on, off (the row input's noise gate) | confirmed |
 | `bypass` | CELL | on (bypassed), off (enabled) | confirmed |

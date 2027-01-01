@@ -442,7 +442,7 @@ func TestPresetRecallAsksBeforeDiscardingChanges(t *testing.T) {
 	}
 	const question = "Recalling another preset discards the unsaved changes to \"Lead\".\n"
 	// Clean: no question, and foreseeing changes nothing.
-	check(0, "Recalls the preset at position 5 of \"Demo\".\n", "preset", "enact", "5", "--foresee")
+	check(0, "Would recall the preset at position 5 of \"Demo\".\n", "preset", "enact", "5", "--foresee")
 	check(0, "2\n", "preset", "scan")
 	check(0, "", "preset", "next")
 	check(0, "3\n", "preset", "scan")
@@ -452,7 +452,8 @@ func TestPresetRecallAsksBeforeDiscardingChanges(t *testing.T) {
 	check(4, question, "preset", "previous")
 	check(4, question, "preset", "enact", "5")
 	check(4, question, "preset", "enact", "5", "--foresee")
-	check(0, "Recalls the preset at position 5 of \"Demo\".\n", "preset", "enact", "5", "--foresee", "--consent")
+	check(0, "Would recall the preset at position 5 of \"Demo\".\n", "preset", "enact", "5", "--foresee", "--consent")
+	check(0, "Would change nothing: that preset is already loaded.\n", "preset", "enact", "3", "--foresee")
 	check(0, "", "preset", "enact", "3") // the loaded one: nothing to discard
 	check(0, "3\n", "preset", "scan")
 	check(0, "yes\n", "dirty", "scan")

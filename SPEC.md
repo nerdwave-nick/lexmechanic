@@ -277,7 +277,9 @@ $ quad-cortex preset next --consent
 - **`--foresee`** changes nothing and says what the command would do. It exits
   4 with the question where the command would ask. It fails as the command
   would, as far as that can be known. Otherwise it exits 0, and MAY print one
-  line saying what would happen. With `--consent` as well, it foresees the
+  line on stdout saying what would happen, worded so that it can't be taken
+  for a report ("Would recall…"). Either way, a message on stderr SHOULD say
+  that the command was only foreseen. With `--consent` as well, it foresees the
   command as if consent had been given. A command that may ask SHOULD take
   it, and a command that takes it MUST take `--consent`.
 

@@ -73,7 +73,7 @@ Enact: func(ctx context.Context, _ []string, omen string) error {
 		return lexmechanic.NeedsConsent("Recalling discards your unsaved changes.")
 	}
 	if lexmechanic.Foreseeing(ctx) {
-		return lexmechanic.Foreseen("Recalls preset " + omen + ".")
+		return lexmechanic.Foreseen("Would recall preset " + omen + ".")
 	}
 	return rig.Recall(ctx, omen)
 },
