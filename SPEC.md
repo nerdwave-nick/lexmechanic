@@ -54,20 +54,20 @@ quad-cortex scene scan                  # → H
 quad-cortex scene enact G
 quad-cortex mute scan 2B                # → off       one facet: the row
 quad-cortex mute enact 2B on
-quad-cortex param scan 2B/8 3           # → 0.5       two facets: cell, index
-quad-cortex param enact 2B/8 3 0.75
+quad-cortex param scan 2A/4 threshold   # → -63       two facets: cell, parameter
+quad-cortex param enact 2A/4 threshold -63
 quad-cortex preset next                 # an incantation
 quad-cortex lex enlist
 ```
 
 **Facets.** A machine-spirit can show one omen, or one per combination of
-facets: a mute per row, a parameter per cell and index. The lexmechanic
+facets: a mute per row, a parameter per cell and name. The lexmechanic
 decides how many facets each machine-spirit has:
 - `scan` takes exactly the facets, as typed operand positions;
 - `enact` takes the same positions, followed by the omen.
 
 Every combination of facets acts as its own machine-spirit (for servitor,
-`quad-cortex/param/2B/8/3`).
+`quad-cortex/param/2A/4/threshold`).
 
 **Reserved names.** `lex` is never a machine-spirit. `scan` and `enact` are
 never incantations. No command begins with `__` except `__complete`. A
