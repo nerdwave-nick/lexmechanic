@@ -77,12 +77,22 @@ func withFlags(ctx context.Context, parsed *nwcli.Parsed) context.Context {
 	return ctx
 }
 
-// asks returns the question of a NeedsConsent error. An unconfirmed outcome
-// is never a question: asking promises that nothing changed.
+// asks returns the question of a NeedsConsent error.
 func asks(err error) (string, bool) {
-	var q needsConsent
-	if errors.Is(err, ErrUnconfirmed) || !errors.As(err, &q) {
-		return "", false
+	q, ok := only[needsConsent](err)
+	return string(q), ok
+}
+
+// only returns err as a T if it is one, possibly wrapped in context. An error
+// that also carries other errors is not: a question or a foresight promises
+// that nothing changed and nothing failed, so it must not hide those.
+func only[T error](err error) (T, bool) {
+	for err != nil {
+		if t, ok := err.(T); ok {
+			return t, true
+		}
+		err = errors.Unwrap(err) // nil for an error joining several
 	}
-	return string(q), true
+	var none T
+	return none, false
 }

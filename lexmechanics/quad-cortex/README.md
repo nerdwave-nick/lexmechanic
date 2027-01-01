@@ -38,6 +38,10 @@ Two things to know about `preset`:
   go ahead, or add `--foresee` to only see what would happen. Muting a row
   counts as an unsaved change. Enacting the position that is already loaded
   does nothing.
+- The unit reports unsaved changes up to 0.7 s after an edit. A recall within
+  a second of a mute, gate, bypass or param command waits for that report, so
+  it can't miss the change. An edit made on the unit itself in the instant
+  before a recall can still go unnoticed.
 - What the unit does on `preset next` past the last preset of a setlist
   hasn't been tried yet.
 
@@ -76,7 +80,7 @@ daemon that holds the connection:
   again every 30 seconds at the latest, so it can take that long after you
   turn the unit on.
 - After installing a new version, restart the daemon
-  (`systemctl --user restart quad-cortex`). Commands refuse to talk to a
+  (`systemctl --user restart quad-cortex`, or stop it and start it again). Commands refuse to talk to a
   daemon of another build.
 - Without a daemon, each command connects on its own and disconnects again.
 

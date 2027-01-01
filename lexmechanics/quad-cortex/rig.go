@@ -56,6 +56,9 @@ type rig struct {
 	// minSession, so a session that keeps dying quickly can't make the
 	// daemon reconnect in a tight loop.
 	connectWait, minBackoff, maxBackoff, minSession time.Duration
+	// settle is how long after an edit the unit may take to report that the
+	// preset has unsaved changes (seen: 30–670 ms).
+	settle time.Duration
 
 	mu            sync.Mutex
 	dev           device
@@ -64,13 +67,14 @@ type rig struct {
 	changed       chan struct{}      // closed and replaced on every change
 	cancelConnect context.CancelFunc // the daemon's attempt in progress, if any
 	connecting    chan struct{}      // closed when that attempt has ended
+	editedAt      time.Time          // when a command last edited the preset
 	releasing     chan struct{}      // non-nil while a pause releases the unit; then closed
 }
 
 func newRig(connect func(context.Context) (device, error), logf func(string, ...any)) *rig {
 	return &rig{
 		connect: connect, logf: logf,
-		connectWait: 10 * time.Second, minBackoff: time.Second, maxBackoff: 30 * time.Second, minSession: 10 * time.Second,
+		connectWait: 10 * time.Second, minBackoff: time.Second, maxBackoff: 30 * time.Second, minSession: 10 * time.Second, settle: time.Second,
 		changed: make(chan struct{}),
 	}
 }
@@ -254,6 +258,38 @@ func (r *rig) device(ctx context.Context) (device, error) {
 		case <-changed:
 		case <-deadline:
 			return nil, errors.New("still connecting to the Quad Cortex; try again shortly")
+		}
+	}
+}
+
+// edited notes that a command edits the live preset right now.
+func (r *rig) edited() {
+	r.mu.Lock()
+	r.editedAt = time.Now()
+	r.mu.Unlock()
+}
+
+// unsaved reports whether the live preset has unsaved changes. The unit says
+// so only a while after an edit, so shortly after one a clean preset may just
+// not be reported dirty yet: unsaved then waits until the report is due.
+func (r *rig) unsaved(ctx context.Context, d device) (bool, error) {
+	for {
+		if d.Dirty() {
+			return true, nil
+		}
+		r.mu.Lock()
+		due := r.editedAt.Add(r.settle)
+		r.mu.Unlock()
+		left := time.Until(due)
+		if left <= 0 {
+			return d.Dirty(), nil
+		}
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-d.Done():
+			return false, d.Err()
+		case <-time.After(min(left, 10*time.Millisecond)):
 		}
 	}
 }

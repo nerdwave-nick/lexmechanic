@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,8 +37,24 @@ func (p *Program) Run(ctx context.Context, args []string, stdout, stderr io.Writ
 	return p.run(ctx, args, stdout, stderr, true)
 }
 
-// run executes one invocation. forward is false inside the daemon.
-func (p *Program) run(ctx context.Context, args []string, stdout, stderr io.Writer, forward bool) int {
+// run executes one invocation. forward is false inside the daemon. A panic in
+// a handler or completer fails this command alone, so a daemon keeps serving.
+func (p *Program) run(ctx context.Context, args []string, stdout, stderr io.Writer, forward bool) (code int) {
+	defer func() {
+		r := recover()
+		if r == nil {
+			return
+		}
+		// In the daemon, this is its log and not the command's stderr.
+		fmt.Fprintf(os.Stderr, "%s: panic in %q: %v\n%s", p.Name, args, r, debug.Stack())
+		fmt.Fprintf(stderr, "%s: internal error: %v\n", p.Name, r)
+		code = ExitFailed
+		if root, err := p.Command(); err == nil {
+			if parsed, err := root.Parse(args); err == nil && mayChange(parsed) {
+				code = ExitUnconfirmed // a change may have happened before the panic
+			}
+		}
+	}()
 	root, err := p.Command()
 	if err != nil {
 		fmt.Fprintf(stderr, "%s: refusing to start: %v\n", p.Name, err)
@@ -125,9 +142,9 @@ func (p *Program) runSpirit(ctx context.Context, parsed *nwcli.Parsed, stdout, s
 			fmt.Fprintf(stderr, "%s: %s %s: nothing was changed; speak it again with --%s to go ahead\n", p.Name, s.Name, verb, FlagConsent)
 			return ExitNeedsConsent
 		}
-		var f foreseen
+		f, foresaw := only[foreseen](err)
 		switch {
-		case given(parsed, FlagForesee) && (err == nil || errors.As(err, &f)):
+		case given(parsed, FlagForesee) && (err == nil || foresaw):
 			if f != "" {
 				fmt.Fprintln(stdout, string(f))
 			}

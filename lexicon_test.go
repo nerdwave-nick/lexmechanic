@@ -137,6 +137,10 @@ var lexiconCases = map[string]struct {
 		f := &command(l, "preset", "enact").Flags[0]
 		f.Switch, f.Value = false, &nwcli.ValueDescription{Kind: "free"}
 	}, "must be a switch"},
+	"scan with consent": {func(l *Lexicon) {
+		c := command(l, "scene", "scan")
+		c.Flags = append(c.Flags, nwcli.FlagDescription{Name: "consent", Switch: true})
+	}, "can't take --consent"},
 	"foresee without consent": {func(l *Lexicon) {
 		c := command(l, "preset", "next")
 		c.Flags = c.Flags[1:]

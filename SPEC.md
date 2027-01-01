@@ -77,8 +77,9 @@ rules, so a name means one thing and is never guessed at run time.
 **Explicit verbs.** A machine-spirit is read only with `scan` and changed
 only with `enact`. A bare `<lm> <spirit>` MAY print its help.
 
-**Flags.** `enact` and the incantations take `--consent`, and MAY take
-`--foresee` (Section 6.5). Both are switches. `scan` takes neither.
+**Flags.** `enact` and the incantations MAY take `--consent` and
+`--foresee`; Section 6.5 says when they must. Both are switches. `scan` takes
+neither.
 
 A machine-spirit without `scan` cannot be read, as in servitor. One without
 `enact` can only be read.
@@ -236,8 +237,8 @@ stdout.
 
 `enact` and incantations return only once the lexmechanic knows the outcome.
 For `enact` that means it has seen the new omen confirmed, so an immediate
-`scan` shows it. On success they print nothing on stdout; messages go to
-stderr.
+`scan` shows it. On success they print nothing on stdout, except with
+`--foresee` (Section 6.5); messages go to stderr.
 
 Enacting the omen a machine-spirit already shows succeeds and changes
 nothing.

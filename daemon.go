@@ -12,7 +12,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"strconv"
 	"sync"
 	"syscall"
@@ -120,18 +119,22 @@ func (d *Daemon) privateDir(path string) error {
 
 // request and response are the daemon's protocol: one JSON object each way
 // per connection. The daemon only speaks commands of its own build: another
-// one may know other commands, or mean something else by them.
+// one may know other commands, or mean something else by them. Daemons from
+// before the build check read "args"; they see no command and do nothing.
 type request struct {
-	Build string   `json:"build"`
-	Args  []string `json:"args"`
+	Build   string   `json:"build"`
+	Command []string `json:"command"`
 }
 
 type response struct {
+	Build  string `json:"build"` // the daemon's; if it isn't the command's, nothing was run
 	Stdout string `json:"stdout"`
 	Stderr string `json:"stderr"`
 	Code   int    `json:"code"`
-	// OtherBuild refuses a request from another build; nothing was run.
-	OtherBuild bool `json:"other-build,omitempty"`
+}
+
+func otherBuild(name string) string {
+	return fmt.Sprintf("%s: the running daemon is a different build than this command; stop it and start it again ('%s %s serve')\n", name, name, Namespace)
 }
 
 const maxRequest = 1 << 20
@@ -149,14 +152,6 @@ const (
 // answering midway.
 func (d *Daemon) forward(ctx context.Context, name string, args []string, stdout, stderr io.Writer, mayChange, completion bool) (int, forwardResult) {
 	path := d.socket(name)
-	build, err := d.build()
-	if err != nil {
-		if completion {
-			return 0, absent
-		}
-		fmt.Fprintf(stderr, "%s: %v\n", name, err)
-		return ExitFailed, failed
-	}
 	dialer := net.Dialer{Timeout: d.dialTimeout()}
 	conn, err := dialer.DialContext(ctx, "unix", path)
 	if err != nil {
@@ -175,6 +170,14 @@ func (d *Daemon) forward(ctx context.Context, name string, args []string, stdout
 			return 0, absent
 		}
 		fmt.Fprintf(stderr, "%s: refusing the daemon at %s: %v\n", name, path, err)
+		return ExitFailed, failed
+	}
+	build, err := d.build()
+	if err != nil {
+		if completion {
+			return 0, absent
+		}
+		fmt.Fprintf(stderr, "%s: %v\n", name, err)
 		return ExitFailed, failed
 	}
 	timeout := d.RequestTimeout
@@ -198,18 +201,18 @@ func (d *Daemon) forward(ctx context.Context, name string, args []string, stdout
 		}
 		return ExitFailed, failed
 	}
-	if err := json.NewEncoder(conn).Encode(request{Build: build, Args: args}); err != nil {
+	if err := json.NewEncoder(conn).Encode(request{Build: build, Command: args}); err != nil {
 		return lost("sending to", err)
 	}
 	var resp response
 	if err := json.NewDecoder(bufio.NewReader(io.LimitReader(conn, 64*maxRequest))).Decode(&resp); err != nil {
 		return lost("no answer from", err)
 	}
-	if resp.OtherBuild {
+	if resp.Build != build {
 		if completion {
 			return 0, absent
 		}
-		fmt.Fprintf(stderr, "%s: the running daemon is a different build than this command; restart the daemon ('%s %s serve')\n", name, name, Namespace)
+		io.WriteString(stderr, otherBuild(name))
 		return ExitFailed, failed
 	}
 	io.WriteString(stdout, resp.Stdout)
@@ -363,31 +366,12 @@ func (p *Program) answer(ctx context.Context, conn net.Conn, build string) {
 	conn.SetReadDeadline(time.Time{})
 	if req.Build != build {
 		conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
-		json.NewEncoder(conn).Encode(response{OtherBuild: true})
+		// Status and message are for commands from before the build check.
+		json.NewEncoder(conn).Encode(response{Build: build, Stderr: otherBuild(p.Name), Code: ExitFailed})
 		return
 	}
 	var stdout, stderr bytes.Buffer
-	code := p.runGuarded(ctx, req.Args, &stdout, &stderr)
+	code := p.run(ctx, req.Command, &stdout, &stderr, false)
 	conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
-	json.NewEncoder(conn).Encode(response{Stdout: stdout.String(), Stderr: stderr.String(), Code: code})
-}
-
-// runGuarded runs a command and turns a handler's panic into a failure of
-// that command alone, so the daemon keeps serving the others.
-func (p *Program) runGuarded(ctx context.Context, args []string, stdout, stderr io.Writer) (code int) {
-	defer func() {
-		r := recover()
-		if r == nil {
-			return
-		}
-		fmt.Fprintf(os.Stderr, "%s: panic in %q: %v\n%s", p.Name, args, r, debug.Stack())
-		fmt.Fprintf(stderr, "%s: internal error: %v (see the daemon's log)\n", p.Name, r)
-		code = ExitFailed
-		if root, err := p.Command(); err == nil {
-			if parsed, err := root.Parse(args); err == nil && mayChange(parsed) {
-				code = ExitUnconfirmed // a change may have happened before the panic
-			}
-		}
-	}()
-	return p.run(ctx, args, stdout, stderr, false)
+	json.NewEncoder(conn).Encode(response{Build: build, Stdout: stdout.String(), Stderr: stderr.String(), Code: code})
 }

@@ -128,6 +128,11 @@ func (s MachineSpirit) check(root nwcli.CommandDescription) []error {
 				fail("scan must type every operand as a facet position")
 			}
 			facets, facetsKnown = typed, ok
+			for _, f := range scan.Flags {
+				if f.Name == FlagConsent || f.Name == FlagForesee {
+					fail("scan changes nothing and can't take --%s", f.Name)
+				}
+			}
 		}
 	}
 	if s.Enact != nil {

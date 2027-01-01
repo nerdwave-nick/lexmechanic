@@ -46,6 +46,14 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 		})
 		return out, err
 	}
+	// edit is with for a change to the live preset.
+	edit := func(ctx context.Context, fn func(device) error) error {
+		return with(ctx, func(d device) error {
+			r.edited() // also now: another command may recall before fn returns
+			defer r.edited()
+			return fn(d)
+		})
+	}
 	// recall loads the preset at the position target picks from the current
 	// one. Recalling discards unsaved changes, so it asks for consent first
 	// when there are any.
@@ -65,7 +73,13 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 			if pos == p.Position {
 				return nil // already loaded: recalling again would discard unsaved changes
 			}
-			if d.Dirty() && !lexmechanic.Consented(ctx) {
+			unsaved := false
+			if !lexmechanic.Consented(ctx) {
+				if unsaved, err = r.unsaved(ctx, d); err != nil {
+					return err
+				}
+			}
+			if unsaved {
 				name := "the loaded preset"
 				if n := d.PresetName(); n != "" {
 					name = strconv.Quote(n)
@@ -151,7 +165,7 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 					if err != nil {
 						return err
 					}
-					return with(ctx, func(d device) error { return d.SetOutputMuted(ctx, rw, omen == "on") })
+					return edit(ctx, func(d device) error { return d.SetOutputMuted(ctx, rw, omen == "on") })
 				},
 			},
 			{
@@ -169,7 +183,7 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 					if err != nil {
 						return err
 					}
-					return with(ctx, func(d device) error { return d.SetNoiseGate(ctx, rw, omen == "on") })
+					return edit(ctx, func(d device) error { return d.SetNoiseGate(ctx, rw, omen == "on") })
 				},
 			},
 			{
@@ -193,7 +207,7 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 					if err != nil {
 						return err
 					}
-					return with(ctx, func(d device) error { return d.SetBypass(ctx, c, omen == "on") })
+					return edit(ctx, func(d device) error { return d.SetBypass(ctx, c, omen == "on") })
 				},
 			},
 			{
@@ -229,7 +243,7 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 					if err != nil {
 						return err
 					}
-					return with(ctx, func(d device) error { return d.SetParameter(ctx, c, index, v) })
+					return edit(ctx, func(d device) error { return d.SetParameter(ctx, c, index, v) })
 				},
 			},
 			{

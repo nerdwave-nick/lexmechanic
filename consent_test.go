@@ -3,7 +3,10 @@ package lexmechanic
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -80,6 +83,19 @@ func TestConsentMisuse(t *testing.T) {
 	if code, out, _ := invoke(p, "scene", "enact", "B"); code != ExitUnconfirmed || out != "" {
 		t.Errorf("unconfirmed question = %d %q, want 3", code, out)
 	}
+	// Neither a question nor a foresight may hide a failure.
+	enact(errors.Join(NeedsConsent("Really?"), errors.New("unit gone")))
+	if code, out, _ := invoke(p, "scene", "enact", "B"); code != ExitFailed || out != "" {
+		t.Errorf("question joined with a failure = %d %q, want 1", code, out)
+	}
+	p2 := testProgram(newUnit())
+	p2.Spirits[0].Foresees = true
+	p2.Spirits[0].Enact = func(context.Context, []string, string) error {
+		return errors.Join(Foreseen("Would do it."), errors.New("unit gone"))
+	}
+	if code, out, _ := invoke(p2, "scene", "enact", "B", "--foresee"); code != ExitFailed || out != "" {
+		t.Errorf("foresight joined with a failure = %d %q, want 1", code, out)
+	}
 	enact(NeedsConsent(""))
 	if code, out, _ := invoke(p, "scene", "enact", "B"); code != ExitNeedsConsent || strings.TrimSpace(out) == "" {
 		t.Errorf("an empty question = %d %q, want 4 and some text", code, out)
@@ -111,7 +127,7 @@ func TestDaemonOfAnotherBuildRunsNothing(t *testing.T) {
 	client := testProgram(local)
 	client.Daemon = &Daemon{Socket: socket, Direct: true, identity: "new"}
 	for _, args := range [][]string{{"scene", "enact", "B"}, {"scene", "scan"}} {
-		if code, out, errOut := invoke(client, args...); code != ExitFailed || out != "" || !strings.Contains(errOut, "restart the daemon") {
+		if code, out, errOut := invoke(client, args...); code != ExitFailed || out != "" || !strings.Contains(errOut, "different build") {
 			t.Errorf("%v = %d %q %q", args, code, out, errOut)
 		}
 	}
@@ -120,6 +136,97 @@ func TestDaemonOfAnotherBuildRunsNothing(t *testing.T) {
 	}
 	if code, out, errOut := invoke(client, "__complete", "scene", "enact", ""); code != ExitOK || !strings.HasPrefix(out, "A\n") || errOut != "" {
 		t.Errorf("completion = %d %q %q", code, out, errOut)
+	}
+}
+
+// Programs from before the build check must neither be obeyed nor obey.
+func TestBuildCheckWithOlderPrograms(t *testing.T) {
+	// An older command sends "args" and knows only stdout, stderr and code.
+	socket := privateSocket(t)
+	u := newUnit()
+	p := testProgram(u)
+	p.Daemon = &Daemon{Socket: socket}
+	defer startDaemon(t, p)()
+	conn, err := net.Dial("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fmt.Fprintln(conn, `{"args":["scene","enact","B"]}`)
+	var answer struct {
+		Stderr string
+		Code   int
+	}
+	if err := json.NewDecoder(conn).Decode(&answer); err != nil {
+		t.Fatal(err)
+	}
+	if answer.Code != ExitFailed || !strings.Contains(answer.Stderr, "different build") || u.calls.Load() != 0 {
+		t.Errorf("older command: %+v, %d calls", answer, u.calls.Load())
+	}
+
+	// An older daemon reads "args" and answers without a build.
+	oldSocket := privateSocket(t)
+	l, err := net.Listen("unix", oldSocket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	performed := make(chan []string, 1)
+	go func() {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		var req struct{ Args []string }
+		json.NewDecoder(c).Decode(&req)
+		performed <- req.Args
+		fmt.Fprintln(c, `{"stdout":"usage","stderr":"","code":0}`)
+	}()
+	client := testProgram(newUnit())
+	client.Daemon = &Daemon{Socket: oldSocket}
+	if code, out, errOut := invoke(client, "scene", "enact", "B"); code != ExitFailed || out != "" || !strings.Contains(errOut, "different build") {
+		t.Errorf("older daemon = %d %q %q", code, out, errOut)
+	}
+	if args := <-performed; len(args) != 0 {
+		t.Errorf("an older daemon was told to perform %v", args)
+	}
+}
+
+// Foreseeing changes nothing, so its failures are never "unconfirmed".
+func TestForeseeingNeverExitsUnconfirmed(t *testing.T) {
+	boom := func(context.Context, []string, string) error { panic("bug") }
+	p := testProgram(newUnit())
+	p.Spirits[0].Enact, p.Spirits[0].Foresees = boom, true
+	if code, _, errOut := invoke(p, "scene", "enact", "B", "--foresee"); code != ExitFailed || !strings.Contains(errOut, "internal error") {
+		t.Errorf("panic while foreseeing = %d %q, want 1", code, errOut)
+	}
+	// Without a daemon as well, a panicking change is unconfirmed.
+	if code, _, _ := invoke(p, "scene", "enact", "B"); code != ExitUnconfirmed {
+		t.Errorf("panic while enacting = %d, want 3", code)
+	}
+
+	socket := privateSocket(t)
+	l, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			c.Close() // lost midway
+		}
+	}()
+	p.Daemon = &Daemon{Socket: socket}
+	if code, _, _ := invoke(p, "scene", "enact", "B", "--foresee"); code != ExitFailed {
+		t.Errorf("daemon lost while foreseeing = %d, want 1", code)
+	}
+	if code, _, _ := invoke(p, "scene", "enact", "B"); code != ExitUnconfirmed {
+		t.Errorf("daemon lost while enacting = %d, want 3", code)
 	}
 }
 
