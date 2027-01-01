@@ -1,0 +1,15 @@
+# systemd user unit: keeps the Quad Cortex connected for the quad-cortex
+# lexmechanic. Install with:
+#   cp contrib/quad-cortex.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now quad-cortex
+[Unit]
+Description=Quad Cortex lexmechanic daemon
+Documentation=https://github.com/nerdwave-nick/lexmechanic/tree/main/lexmechanics/quad-cortex
+
+[Service]
+ExecStart=%h/.local/bin/quad-cortex lex serve
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

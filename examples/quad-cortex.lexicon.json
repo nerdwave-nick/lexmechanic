@@ -18,7 +18,7 @@
           "commands": [
             {
               "name": "scan",
-              "summary": "Print the current omen",
+              "summary": "Print the omen scene shows",
               "path": [
                 "scene",
                 "scan"
@@ -26,7 +26,7 @@
             },
             {
               "name": "enact",
-              "summary": "Bring it into an omen; returns once confirmed",
+              "summary": "Bring scene into an omen; returns once confirmed",
               "path": [
                 "scene",
                 "enact"
@@ -58,14 +58,14 @@
         },
         {
           "name": "preset",
-          "summary": "The loaded preset",
+          "summary": "The loaded preset's position in its setlist",
           "path": [
             "preset"
           ],
           "commands": [
             {
               "name": "scan",
-              "summary": "Print the current omen",
+              "summary": "Print the omen preset shows",
               "path": [
                 "preset",
                 "scan"
@@ -73,20 +73,23 @@
             },
             {
               "name": "enact",
-              "summary": "Bring it into an omen; returns once confirmed",
+              "summary": "Bring preset into an omen; returns once confirmed",
               "path": [
                 "preset",
                 "enact"
               ],
               "operands": {
-                "usage": "PRESET",
+                "usage": "POSITION",
                 "max": 1,
                 "positions": [
                   {
-                    "name": "PRESET",
+                    "name": "POSITION",
                     "value": {
-                      "kind": "dynamic",
-                      "completer": "presets"
+                      "kind": "number",
+                      "range": {
+                        "min": 0,
+                        "step": 1
+                      }
                     }
                   }
                 ]
@@ -119,7 +122,7 @@
           "commands": [
             {
               "name": "scan",
-              "summary": "Print the current omen",
+              "summary": "Print the omen mute shows",
               "path": [
                 "mute",
                 "scan"
@@ -131,13 +134,8 @@
                   {
                     "name": "ROW",
                     "value": {
-                      "kind": "choice",
-                      "choices": [
-                        "1A",
-                        "1B",
-                        "2A",
-                        "2B"
-                      ]
+                      "kind": "dynamic",
+                      "completer": "rows"
                     }
                   }
                 ]
@@ -145,7 +143,7 @@
             },
             {
               "name": "enact",
-              "summary": "Bring it into an omen; returns once confirmed",
+              "summary": "Bring mute into an omen; returns once confirmed",
               "path": [
                 "mute",
                 "enact"
@@ -157,13 +155,8 @@
                   {
                     "name": "ROW",
                     "value": {
-                      "kind": "choice",
-                      "choices": [
-                        "1A",
-                        "1B",
-                        "2A",
-                        "2B"
-                      ]
+                      "kind": "dynamic",
+                      "completer": "rows"
                     }
                   },
                   {
@@ -190,7 +183,7 @@
           "commands": [
             {
               "name": "scan",
-              "summary": "Print the current omen",
+              "summary": "Print the omen gate shows",
               "path": [
                 "gate",
                 "scan"
@@ -202,13 +195,8 @@
                   {
                     "name": "ROW",
                     "value": {
-                      "kind": "choice",
-                      "choices": [
-                        "1A",
-                        "1B",
-                        "2A",
-                        "2B"
-                      ]
+                      "kind": "dynamic",
+                      "completer": "rows"
                     }
                   }
                 ]
@@ -216,7 +204,7 @@
             },
             {
               "name": "enact",
-              "summary": "Bring it into an omen; returns once confirmed",
+              "summary": "Bring gate into an omen; returns once confirmed",
               "path": [
                 "gate",
                 "enact"
@@ -228,13 +216,8 @@
                   {
                     "name": "ROW",
                     "value": {
-                      "kind": "choice",
-                      "choices": [
-                        "1A",
-                        "1B",
-                        "2A",
-                        "2B"
-                      ]
+                      "kind": "dynamic",
+                      "completer": "rows"
                     }
                   },
                   {
@@ -261,7 +244,7 @@
           "commands": [
             {
               "name": "scan",
-              "summary": "Print the current omen",
+              "summary": "Print the omen bypass shows",
               "path": [
                 "bypass",
                 "scan"
@@ -282,7 +265,7 @@
             },
             {
               "name": "enact",
-              "summary": "Bring it into an omen; returns once confirmed",
+              "summary": "Bring bypass into an omen; returns once confirmed",
               "path": [
                 "bypass",
                 "enact"
@@ -322,7 +305,7 @@
           "commands": [
             {
               "name": "scan",
-              "summary": "Print the current omen",
+              "summary": "Print the omen param shows",
               "path": [
                 "param",
                 "scan"
@@ -354,7 +337,7 @@
             },
             {
               "name": "enact",
-              "summary": "Bring it into an omen; returns once confirmed",
+              "summary": "Bring param into an omen; returns once confirmed",
               "path": [
                 "param",
                 "enact"
@@ -405,7 +388,7 @@
           "commands": [
             {
               "name": "scan",
-              "summary": "Print yes or no",
+              "summary": "Print the omen dirty shows",
               "path": [
                 "dirty",
                 "scan"
@@ -422,7 +405,7 @@
           "commands": [
             {
               "name": "scan",
-              "summary": "Print the current omen",
+              "summary": "Print the omen connection shows",
               "path": [
                 "connection",
                 "scan"
@@ -430,7 +413,7 @@
             },
             {
               "name": "enact",
-              "summary": "Bring it into an omen; returns once confirmed",
+              "summary": "Bring connection into an omen; returns once confirmed",
               "path": [
                 "connection",
                 "enact"
@@ -471,7 +454,7 @@
             },
             {
               "name": "enlist",
-              "summary": "Enlist with servitor",
+              "summary": "Enlist with servitor: write the lexicon and this binary's hash to its state",
               "path": [
                 "lex",
                 "enlist"
@@ -479,7 +462,7 @@
               "flags": [
                 {
                   "name": "state",
-                  "usage": "servitor's state DIR",
+                  "usage": "servitor's state DIR (default: $SERVITOR_STATE, $XDG_STATE_HOME/servitor or ~/.local/state/servitor)",
                   "placeholder": "DIR",
                   "value": {
                     "kind": "dir"
@@ -498,13 +481,41 @@
               "flags": [
                 {
                   "name": "state",
-                  "usage": "servitor's state DIR",
+                  "usage": "servitor's state DIR (default: $SERVITOR_STATE, $XDG_STATE_HOME/servitor or ~/.local/state/servitor)",
                   "placeholder": "DIR",
                   "value": {
                     "kind": "dir"
                   },
                   "repeat": "once"
                 }
+              ]
+            },
+            {
+              "name": "completion",
+              "summary": "Print the shell completion script",
+              "path": [
+                "lex",
+                "completion"
+              ],
+              "operands": {
+                "usage": "SHELL",
+                "max": 1,
+                "value": {
+                  "kind": "choice",
+                  "choices": [
+                    "bash",
+                    "zsh",
+                    "fish"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "serve",
+              "summary": "Run the daemon the commands forward to",
+              "path": [
+                "lex",
+                "serve"
               ]
             }
           ]
