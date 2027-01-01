@@ -21,6 +21,7 @@ type session struct {
 
 func (s session) Scene() quadcortex.Scene           { return s.State().Scene }
 func (s session) Preset() quadcortex.PresetRef      { return s.State().Preset }
+func (s session) PresetName() string                { return s.State().PresetName }
 func (s session) Dirty() bool                       { return s.State().Dirty }
 func (s session) OutputMuted(r quadcortex.Row) bool { return s.State().OutputMuted(r) }
 func (s session) NoiseGate(r quadcortex.Row) bool   { return s.State().NoiseGate(r) }

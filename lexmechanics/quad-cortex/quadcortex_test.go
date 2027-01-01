@@ -23,13 +23,15 @@ type fakeDevice struct {
 	scene  quadcortex.Scene
 	preset quadcortex.PresetRef
 	dirty  bool
-	muted  map[quadcortex.Row]bool
-	gate   map[quadcortex.Row]bool
-	blocks map[quadcortex.Cell]block
-	fail   error // returned by the next write
-	done   chan struct{}
-	err    error
-	closed atomic.Bool
+	// dirtyAfter delays the unsaved-changes flag after a write, as the unit does.
+	dirtyAfter time.Duration
+	muted      map[quadcortex.Row]bool
+	gate       map[quadcortex.Row]bool
+	blocks     map[quadcortex.Cell]block
+	fail       error // returned by the next write
+	done       chan struct{}
+	err        error
+	closed     atomic.Bool
 }
 
 func newFakeDevice() *fakeDevice {
@@ -47,6 +49,7 @@ func newFakeDevice() *fakeDevice {
 func (f *fakeDevice) lock() func()                      { f.mu.Lock(); return f.mu.Unlock }
 func (f *fakeDevice) Scene() quadcortex.Scene           { defer f.lock()(); return f.scene }
 func (f *fakeDevice) Preset() quadcortex.PresetRef      { defer f.lock()(); return f.preset }
+func (f *fakeDevice) PresetName() string                { return "Lead" }
 func (f *fakeDevice) Dirty() bool                       { defer f.lock()(); return f.dirty }
 func (f *fakeDevice) OutputMuted(r quadcortex.Row) bool { defer f.lock()(); return f.muted[r] }
 func (f *fakeDevice) NoiseGate(r quadcortex.Row) bool   { defer f.lock()(); return f.gate[r] }
@@ -73,6 +76,10 @@ func (f *fakeDevice) write(fn func()) error {
 		return err
 	}
 	fn()
+	if f.dirtyAfter > 0 {
+		time.AfterFunc(f.dirtyAfter, func() { defer f.lock()(); f.dirty = true })
+		return nil
+	}
 	f.dirty = true
 	return nil
 }
@@ -82,7 +89,12 @@ func (f *fakeDevice) SetScene(_ context.Context, s quadcortex.Scene) error {
 }
 
 func (f *fakeDevice) RecallPreset(_ context.Context, p quadcortex.PresetRef) error {
-	return f.write(func() { f.preset = p })
+	err := f.write(func() { f.preset = p })
+	if err == nil { // the loaded preset replaces any unsaved changes
+		defer f.lock()()
+		f.dirty = false
+	}
+	return err
 }
 
 func (f *fakeDevice) SetOutputMuted(_ context.Context, r quadcortex.Row, m bool) error {
@@ -159,6 +171,7 @@ func quiet(string, ...any) {}
 func testRig(c *connector) *rig {
 	r := newRig(c.connect, quiet)
 	r.connectWait, r.minBackoff, r.maxBackoff, r.minSession = 500*time.Millisecond, 10*time.Millisecond, 20*time.Millisecond, 0
+	r.settle = 20 * time.Millisecond
 	return r
 }
 
@@ -195,7 +208,7 @@ func TestMachineSpirits(t *testing.T) {
 		{[]string{"scene", "enact", "B"}, ""},
 		{[]string{"scene", "scan"}, "B\n"},
 		{[]string{"preset", "scan"}, "2\n"},
-		{[]string{"preset", "next"}, ""},
+		{[]string{"preset", "next", "--consent"}, ""}, // the scene change made it dirty
 		{[]string{"preset", "scan"}, "3\n"},
 		{[]string{"preset", "previous"}, ""},
 		{[]string{"preset", "enact", "0"}, ""},
@@ -360,23 +373,228 @@ func TestRigReconnectsPausesAndResumes(t *testing.T) {
 	}
 }
 
-func TestRigWaitsThenReportsTheLastError(t *testing.T) {
+// While the daemon waits after a failed attempt, commands fail at once; they
+// only wait for an attempt in progress.
+func TestCommandsFailFastWhileTheUnitIsAbsent(t *testing.T) {
 	c := &connector{}
 	c.fail.Store(true)
 	r := testRig(c)
-	r.connectWait = 100 * time.Millisecond
-	ctx, cancel := context.WithCancel(context.Background())
+	r.connectWait, r.minBackoff, r.maxBackoff = 5*time.Second, 200*time.Millisecond, 200*time.Millisecond
+	daemon := lexmechanic.WithDaemon(context.Background())
+	ctx, cancel := context.WithCancel(daemon)
 	defer cancel()
 	go r.Run(ctx)
-	waitFor(t, "an attempt", func() bool { return c.attempts.Load() > 0 })
-	daemon := lexmechanic.WithDaemon(context.Background())
-	_, err := r.device(daemon)
-	if err == nil || !strings.Contains(err.Error(), "no Quad Cortex found") {
-		t.Fatalf("device = %v", err)
+	start := time.Now()
+	for range 20 { // the first may wait for the first attempt
+		if _, err := r.device(daemon); err == nil || !strings.Contains(err.Error(), "no Quad Cortex found") {
+			t.Fatalf("err = %v, want the last connection error", err)
+		}
+	}
+	if d := time.Since(start); d > 150*time.Millisecond {
+		t.Fatalf("20 commands took %v with the unit absent", d)
+	}
+	if n := c.attempts.Load(); n != 1 {
+		t.Fatalf("a failed attempt must not cut its own backoff short: %d attempts", n)
 	}
 	c.fail.Store(false)
+	waitFor(t, "the unit to be found", func() bool { _, err := r.device(daemon); return err == nil })
+}
+
+func TestCommandsWaitForAnAttemptInProgress(t *testing.T) {
+	started, finish := make(chan struct{}), make(chan error)
+	r := newRig(func(context.Context) (device, error) {
+		started <- struct{}{}
+		if err := <-finish; err != nil {
+			return nil, err
+		}
+		return newFakeDevice(), nil
+	}, quiet)
+	r.minBackoff = time.Millisecond
+	daemon := lexmechanic.WithDaemon(context.Background())
+	ctx, cancel := context.WithCancel(daemon)
+	defer cancel()
+	go r.Run(ctx)
+	command := func() <-chan error {
+		got := make(chan error, 1)
+		go func() { _, err := r.device(daemon); got <- err }()
+		select {
+		case err := <-got:
+			t.Fatalf("did not wait for the attempt: %v", err)
+		case <-time.After(30 * time.Millisecond):
+		}
+		return got
+	}
+	<-started
+	got := command()
+	finish <- errors.New("handshake failed")
+	if err := <-got; err == nil || !strings.Contains(err.Error(), "handshake failed") {
+		t.Fatalf("after the attempt failed: %v", err)
+	}
+	<-started
+	got = command()
+	finish <- nil
+	if err := <-got; err != nil {
+		t.Fatalf("after the attempt succeeded: %v", err)
+	}
+}
+
+func TestPresetRecallAsksBeforeDiscardingChanges(t *testing.T) {
+	c := &connector{}
+	r, cfg := testRig(c), testConfig(t)
+	check := func(code int, out string, args ...string) {
+		t.Helper()
+		if gotCode, gotOut, errOut := invoke(t, r, cfg, args...); gotCode != code || gotOut != out {
+			t.Fatalf("%v = %d %q (%s), want %d %q", args, gotCode, gotOut, errOut, code, out)
+		}
+	}
+	const question = "Recalling another preset discards the unsaved changes to \"Lead\".\n"
+	// Clean: no question, and foreseeing changes nothing.
+	check(0, "Would recall the preset at position 5 of \"Demo\".\n", "preset", "enact", "5", "--foresee")
+	check(0, "2\n", "preset", "scan")
+	check(0, "", "preset", "next")
+	check(0, "3\n", "preset", "scan")
+	// Dirty: every way to recall asks, and nothing changes until consent.
+	check(0, "", "mute", "enact", "2B", "on")
+	check(4, question, "preset", "next")
+	check(4, question, "preset", "previous")
+	check(4, question, "preset", "enact", "5")
+	check(4, question, "preset", "enact", "5", "--foresee")
+	check(0, "Would recall the preset at position 5 of \"Demo\".\n", "preset", "enact", "5", "--foresee", "--consent")
+	check(0, "Would change nothing: that preset is already loaded.\n", "preset", "enact", "3", "--foresee")
+	check(0, "", "preset", "enact", "3") // the loaded one: nothing to discard
+	check(0, "3\n", "preset", "scan")
+	check(0, "yes\n", "dirty", "scan")
+	check(0, "", "preset", "enact", "5", "--consent")
+	check(0, "5\n", "preset", "scan")
+	check(0, "no\n", "dirty", "scan")
+	// Only commands that can foresee offer it.
+	check(2, "", "mute", "enact", "2B", "off", "--foresee")
+	check(0, "on\n", "mute", "scan", "2B")
+}
+
+// The unit reports unsaved changes a while after an edit. A recall in that
+// gap must still ask.
+func TestRecallRightAfterAnEditAsks(t *testing.T) {
+	for _, edit := range [][]string{
+		{"mute", "enact", "2B", "on"}, {"gate", "enact", "2A", "off"},
+		{"bypass", "enact", "2B/8", "on"}, {"param", "enact", "2B/8", "1", "0.1"},
+	} {
+		c := &connector{}
+		r, cfg := testRig(c), testConfig(t)
+		r.settle = 2 * time.Second
+		invoke(t, r, cfg, "scene", "scan") // connects
+		d := c.last()
+		d.dirtyAfter = 100 * time.Millisecond
+		if code, _, errOut := invoke(t, r, cfg, edit...); code != 0 {
+			t.Fatalf("%v = %d %q", edit, code, errOut)
+		}
+		if d.Dirty() {
+			t.Fatal("the fake unit reported the edit too early for this test")
+		}
+		start := time.Now()
+		if code, _, _ := invoke(t, r, cfg, "preset", "next"); code != 4 || d.Preset().Position != 2 {
+			t.Errorf("recall right after %v = %d, position %d; want 4 and 2", edit, code, d.Preset().Position)
+		}
+		if took := time.Since(start); took > time.Second {
+			t.Errorf("waited %v although the unit reported after 100ms", took)
+		}
+	}
+}
+
+// An edit that leaves nothing unsaved only delays the recall until the
+// report would have been due; consent doesn't wait at all.
+func TestRecallWaitsOnlyWhileAReportIsDue(t *testing.T) {
+	c := &connector{}
+	r, cfg := testRig(c), testConfig(t)
+	r.settle = 150 * time.Millisecond
+	invoke(t, r, cfg, "scene", "scan")
+	c.last().dirtyAfter = time.Hour // never reported
+	timed := func(args ...string) time.Duration {
+		t.Helper()
+		start := time.Now()
+		if code, _, errOut := invoke(t, r, cfg, args...); code != 0 {
+			t.Fatalf("%v = %d %q", args, code, errOut)
+		}
+		return time.Since(start)
+	}
+	timed("mute", "enact", "2B", "on")
+	if d := timed("preset", "next", "--consent"); d > 100*time.Millisecond {
+		t.Errorf("with consent, the recall waited %v", d)
+	}
+	timed("mute", "enact", "2B", "off")
+	if d := timed("preset", "next"); d < 100*time.Millisecond {
+		t.Errorf("the recall waited only %v after an edit", d)
+	}
+	if d := timed("preset", "next"); d > 100*time.Millisecond {
+		t.Errorf("without a recent edit, the recall waited %v", d)
+	}
+}
+
+// lastError reads why the rig waits, which decides between failing fast and
+// waiting for an attempt.
+func (r *rig) lastError() error { r.mu.Lock(); defer r.mu.Unlock(); return r.lastErr }
+
+func TestOldErrorsDontFailNewCommands(t *testing.T) {
+	daemon := lexmechanic.WithDaemon(context.Background())
+	start := func(r *rig) {
+		ctx, cancel := context.WithCancel(daemon)
+		done := make(chan struct{})
+		go func() { r.Run(ctx); close(done) }()
+		t.Cleanup(func() { cancel(); <-done })
+	}
+	// A short session is followed by a wait: commands fail fast, with its end.
+	c := &connector{}
+	r := testRig(c)
+	r.minBackoff, r.maxBackoff, r.minSession = time.Hour, time.Hour, time.Hour
+	start(r)
 	if _, err := r.device(daemon); err != nil {
-		t.Fatalf("after the unit appears: %v", err)
+		t.Fatal(err)
+	}
+	c.last().unplug(errors.New("unplugged"))
+	waitFor(t, "the session to end", func() bool { return r.current() == nil })
+	if _, err := r.device(daemon); err == nil || !strings.Contains(err.Error(), "unplugged") {
+		t.Errorf("after a short session: %v", err)
+	}
+	// Pausing and resuming tries again at once: no old error may be left.
+	if err := r.setPaused(daemon, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.lastError(); err != nil {
+		t.Errorf("old error while paused: %v", err)
+	}
+	if err := r.setPaused(daemon, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.device(daemon); err != nil {
+		t.Errorf("right after resuming: %v", err)
+	}
+
+	// After a long session the next attempt follows at once: commands wait.
+	attempts := make(chan chan device)
+	r2 := newRig(func(ctx context.Context) (device, error) {
+		got := make(chan device)
+		select {
+		case attempts <- got:
+			return <-got, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}, quiet)
+	r2.minSession = 0
+	start(r2)
+	first := newFakeDevice()
+	(<-attempts) <- first
+	if _, err := r2.device(daemon); err != nil {
+		t.Fatal(err)
+	}
+	first.unplug(errors.New("unplugged"))
+	waitFor(t, "the session to end", func() bool { return r2.current() == nil })
+	if err := r2.lastError(); err != nil {
+		t.Errorf("error left after a long session: %v", err)
+	}
+	(<-attempts) <- newFakeDevice()
+	if _, err := r2.device(daemon); err != nil {
+		t.Errorf("after a long session: %v", err)
 	}
 }
 

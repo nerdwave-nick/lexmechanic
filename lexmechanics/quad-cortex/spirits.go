@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"path"
 	"strconv"
 
 	quadcortex "github.com/nerdwave-nick/go-quadcortex/coros4.2.0"
@@ -45,18 +46,60 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 		})
 		return out, err
 	}
+	// edit is with for a change to the live preset.
+	edit := func(ctx context.Context, fn func(device) error) error {
+		return with(ctx, func(d device) error {
+			r.edited() // also now: another command may recall before fn returns
+			defer r.edited()
+			return fn(d)
+		})
+	}
+	// recall loads the preset at the position target picks from the current
+	// one. Recalling discards unsaved changes, so it asks for consent first
+	// when there are any.
+	recall := func(ctx context.Context, target func(now int) (int, error)) error {
+		return with(ctx, func(d device) error {
+			p := d.Preset()
+			if p.Setlist == "" {
+				return errors.New("the loaded preset's setlist is unknown")
+			}
+			pos, err := target(p.Position)
+			if err != nil {
+				return err
+			}
+			if pos == p.Position && lexmechanic.Foreseeing(ctx) {
+				return lexmechanic.Foreseen("Would change nothing: that preset is already loaded.")
+			}
+			if pos == p.Position {
+				return nil // already loaded: recalling again would discard unsaved changes
+			}
+			unsaved := false
+			if !lexmechanic.Consented(ctx) {
+				if unsaved, err = r.unsaved(ctx, d); err != nil {
+					return err
+				}
+			}
+			if unsaved {
+				name := "the loaded preset"
+				if n := d.PresetName(); n != "" {
+					name = strconv.Quote(n)
+				}
+				return lexmechanic.NeedsConsent(fmt.Sprintf("Recalling another preset discards the unsaved changes to %s.", name))
+			}
+			if lexmechanic.Foreseeing(ctx) {
+				return lexmechanic.Foreseen(fmt.Sprintf("Would recall the preset at position %d of %q.", pos, path.Base(p.Setlist)))
+			}
+			p.Position = pos
+			return d.RecallPreset(ctx, p)
+		})
+	}
 	recallOffset := func(delta int) func(context.Context, []string) error {
 		return func(ctx context.Context, _ []string) error {
-			return with(ctx, func(d device) error {
-				p := d.Preset()
-				if p.Setlist == "" {
-					return errors.New("the loaded preset's setlist is unknown")
+			return recall(ctx, func(now int) (int, error) {
+				if now+delta < 0 {
+					return 0, errors.New("already at the first preset")
 				}
-				if p.Position+delta < 0 {
-					return errors.New("already at the first preset")
-				}
-				p.Position += delta
-				return d.RecallPreset(ctx, p)
+				return now + delta, nil
 			})
 		}
 	}
@@ -99,21 +142,12 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 					if err != nil {
 						return err
 					}
-					return with(ctx, func(d device) error {
-						p := d.Preset()
-						if p.Setlist == "" {
-							return errors.New("the loaded preset's setlist is unknown")
-						}
-						if p.Position == pos {
-							return nil // already loaded: recalling again would discard unsaved changes
-						}
-						p.Position = pos
-						return d.RecallPreset(ctx, p)
-					})
+					return recall(ctx, func(int) (int, error) { return pos, nil })
 				},
+				Foresees: true,
 				Incantations: []*lexmechanic.Incantation{
-					{Name: "next", Summary: "Recall the next preset in the setlist", Run: recallOffset(1)},
-					{Name: "previous", Summary: "Recall the previous preset in the setlist", Run: recallOffset(-1)},
+					{Name: "next", Summary: "Recall the next preset in the setlist", Run: recallOffset(1), Foresees: true},
+					{Name: "previous", Summary: "Recall the previous preset in the setlist", Run: recallOffset(-1), Foresees: true},
 				},
 			},
 			{
@@ -131,7 +165,7 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 					if err != nil {
 						return err
 					}
-					return with(ctx, func(d device) error { return d.SetOutputMuted(ctx, rw, omen == "on") })
+					return edit(ctx, func(d device) error { return d.SetOutputMuted(ctx, rw, omen == "on") })
 				},
 			},
 			{
@@ -149,7 +183,7 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 					if err != nil {
 						return err
 					}
-					return with(ctx, func(d device) error { return d.SetNoiseGate(ctx, rw, omen == "on") })
+					return edit(ctx, func(d device) error { return d.SetNoiseGate(ctx, rw, omen == "on") })
 				},
 			},
 			{
@@ -173,7 +207,7 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 					if err != nil {
 						return err
 					}
-					return with(ctx, func(d device) error { return d.SetBypass(ctx, c, omen == "on") })
+					return edit(ctx, func(d device) error { return d.SetBypass(ctx, c, omen == "on") })
 				},
 			},
 			{
@@ -209,7 +243,7 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 					if err != nil {
 						return err
 					}
-					return with(ctx, func(d device) error { return d.SetParameter(ctx, c, index, v) })
+					return edit(ctx, func(d device) error { return d.SetParameter(ctx, c, index, v) })
 				},
 			},
 			{

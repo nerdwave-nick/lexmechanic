@@ -60,7 +60,15 @@
                       }
                     }
                   ]
-                }
+                },
+                "flags": [
+                  {
+                    "name": "consent",
+                    "usage": "Go ahead even where the command would ask for consent",
+                    "switch": true,
+                    "repeat": "once"
+                  }
+                ]
               }
             ]
           },
@@ -101,7 +109,21 @@
                       }
                     }
                   ]
-                }
+                },
+                "flags": [
+                  {
+                    "name": "consent",
+                    "usage": "Go ahead even where the command would ask for consent",
+                    "switch": true,
+                    "repeat": "once"
+                  },
+                  {
+                    "name": "foresee",
+                    "usage": "Only say what would happen and whether it needs consent; change nothing",
+                    "switch": true,
+                    "repeat": "once"
+                  }
+                ]
               },
               {
                 "name": "next",
@@ -109,6 +131,20 @@
                 "path": [
                   "preset",
                   "next"
+                ],
+                "flags": [
+                  {
+                    "name": "consent",
+                    "usage": "Go ahead even where the command would ask for consent",
+                    "switch": true,
+                    "repeat": "once"
+                  },
+                  {
+                    "name": "foresee",
+                    "usage": "Only say what would happen and whether it needs consent; change nothing",
+                    "switch": true,
+                    "repeat": "once"
+                  }
                 ]
               },
               {
@@ -117,6 +153,20 @@
                 "path": [
                   "preset",
                   "previous"
+                ],
+                "flags": [
+                  {
+                    "name": "consent",
+                    "usage": "Go ahead even where the command would ask for consent",
+                    "switch": true,
+                    "repeat": "once"
+                  },
+                  {
+                    "name": "foresee",
+                    "usage": "Only say what would happen and whether it needs consent; change nothing",
+                    "switch": true,
+                    "repeat": "once"
+                  }
                 ]
               }
             ]
@@ -178,7 +228,15 @@
                       }
                     }
                   ]
-                }
+                },
+                "flags": [
+                  {
+                    "name": "consent",
+                    "usage": "Go ahead even where the command would ask for consent",
+                    "switch": true,
+                    "repeat": "once"
+                  }
+                ]
               }
             ]
           },
@@ -239,7 +297,15 @@
                       }
                     }
                   ]
-                }
+                },
+                "flags": [
+                  {
+                    "name": "consent",
+                    "usage": "Go ahead even where the command would ask for consent",
+                    "switch": true,
+                    "repeat": "once"
+                  }
+                ]
               }
             ]
           },
@@ -300,7 +366,15 @@
                       }
                     }
                   ]
-                }
+                },
+                "flags": [
+                  {
+                    "name": "consent",
+                    "usage": "Go ahead even where the command would ask for consent",
+                    "switch": true,
+                    "repeat": "once"
+                  }
+                ]
               }
             ]
           },
@@ -383,7 +457,15 @@
                       }
                     }
                   ]
-                }
+                },
+                "flags": [
+                  {
+                    "name": "consent",
+                    "usage": "Go ahead even where the command would ask for consent",
+                    "switch": true,
+                    "repeat": "once"
+                  }
+                ]
               }
             ]
           },
@@ -441,7 +523,15 @@
                       }
                     }
                   ]
-                }
+                },
+                "flags": [
+                  {
+                    "name": "consent",
+                    "usage": "Go ahead even where the command would ask for consent",
+                    "switch": true,
+                    "repeat": "once"
+                  }
+                ]
               }
             ]
           },

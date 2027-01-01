@@ -110,6 +110,8 @@ func (s MachineSpirit) check(root nwcli.CommandDescription) []error {
 			fail("incantation %q uses a reserved verb", said)
 		case find(root, incantation) == nil:
 			fail("incantation %q is not a command", said)
+		default:
+			checkFlags(said, find(root, incantation), fail)
 		}
 	}
 
@@ -126,6 +128,11 @@ func (s MachineSpirit) check(root nwcli.CommandDescription) []error {
 				fail("scan must type every operand as a facet position")
 			}
 			facets, facetsKnown = typed, ok
+			for _, f := range scan.Flags {
+				if f.Name == FlagConsent || f.Name == FlagForesee {
+					fail("scan changes nothing and can't take --%s", f.Name)
+				}
+			}
 		}
 	}
 	if s.Enact != nil {
@@ -137,6 +144,7 @@ func (s MachineSpirit) check(root nwcli.CommandDescription) []error {
 			fail("enact %q is not a command", strings.Join(s.Enact, " "))
 			return problems
 		}
+		checkFlags(strings.Join(s.Enact, " "), enact, fail)
 		typed, ok := positions(enact)
 		switch {
 		case !ok || len(typed) == 0:
@@ -148,6 +156,24 @@ func (s MachineSpirit) check(root nwcli.CommandDescription) []error {
 		}
 	}
 	return problems
+}
+
+// checkFlags checks the contract's flags on a command that changes something:
+// both are switches, and a command that foresees can also be given consent.
+func checkFlags(said string, c *nwcli.CommandDescription, fail func(string, ...any)) {
+	has := map[string]bool{}
+	for _, f := range c.Flags {
+		if f.Name != FlagConsent && f.Name != FlagForesee {
+			continue
+		}
+		has[f.Name] = true
+		if !f.Switch {
+			fail("%q: --%s must be a switch", said, f.Name)
+		}
+	}
+	if has[FlagForesee] && !has[FlagConsent] {
+		fail("%q has --%s but no --%s", said, FlagForesee, FlagConsent)
+	}
 }
 
 // Facets returns the facet positions of a machine-spirit (scan's operand

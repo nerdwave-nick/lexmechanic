@@ -12,7 +12,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"strconv"
 	"sync"
 	"syscall"
@@ -49,6 +48,15 @@ type Daemon struct {
 	// RequestTimeout bounds a forwarded command (default 2 minutes).
 	// Completion always gets 500ms and then completes locally.
 	RequestTimeout time.Duration
+
+	identity string // replaces buildIdentity in tests
+}
+
+func (d *Daemon) build() (string, error) {
+	if d.identity != "" {
+		return d.identity, nil
+	}
+	return buildIdentity()
 }
 
 type inDaemonKey struct{}
@@ -110,15 +118,23 @@ func (d *Daemon) privateDir(path string) error {
 }
 
 // request and response are the daemon's protocol: one JSON object each way
-// per connection.
+// per connection. The daemon only speaks commands of its own build: another
+// one may know other commands, or mean something else by them. Daemons from
+// before the build check read "args"; they see no command and do nothing.
 type request struct {
-	Args []string `json:"args"`
+	Build   string   `json:"build"`
+	Command []string `json:"command"`
 }
 
 type response struct {
+	Build  string `json:"build"` // the daemon's; if it isn't the command's, nothing was run
 	Stdout string `json:"stdout"`
 	Stderr string `json:"stderr"`
 	Code   int    `json:"code"`
+}
+
+func otherBuild(name string) string {
+	return fmt.Sprintf("%s: the running daemon is a different build than this command; stop it and start it again ('%s %s serve')\n", name, name, Namespace)
 }
 
 const maxRequest = 1 << 20
@@ -156,6 +172,14 @@ func (d *Daemon) forward(ctx context.Context, name string, args []string, stdout
 		fmt.Fprintf(stderr, "%s: refusing the daemon at %s: %v\n", name, path, err)
 		return ExitFailed, failed
 	}
+	build, err := d.build()
+	if err != nil {
+		if completion {
+			return 0, absent
+		}
+		fmt.Fprintf(stderr, "%s: %v\n", name, err)
+		return ExitFailed, failed
+	}
 	timeout := d.RequestTimeout
 	if timeout <= 0 {
 		timeout = 2 * time.Minute
@@ -177,12 +201,19 @@ func (d *Daemon) forward(ctx context.Context, name string, args []string, stdout
 		}
 		return ExitFailed, failed
 	}
-	if err := json.NewEncoder(conn).Encode(request{Args: args}); err != nil {
+	if err := json.NewEncoder(conn).Encode(request{Build: build, Command: args}); err != nil {
 		return lost("sending to", err)
 	}
 	var resp response
 	if err := json.NewDecoder(bufio.NewReader(io.LimitReader(conn, 64*maxRequest))).Decode(&resp); err != nil {
 		return lost("no answer from", err)
+	}
+	if resp.Build != build {
+		if completion {
+			return 0, absent
+		}
+		io.WriteString(stderr, otherBuild(name))
+		return ExitFailed, failed
 	}
 	io.WriteString(stdout, resp.Stdout)
 	io.WriteString(stderr, resp.Stderr)
@@ -201,6 +232,10 @@ func (p *Program) Serve(ctx context.Context) error {
 		return err
 	}
 	d := p.Daemon
+	build, err := d.build()
+	if err != nil {
+		return err
+	}
 	path := d.socket(p.Name)
 	if err := d.privateDir(path); err != nil {
 		return err
@@ -293,7 +328,7 @@ func (p *Program) Serve(ctx context.Context) error {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			p.answer(ctx, conn)
+			p.answer(ctx, conn, build)
 			mu.Lock()
 			delete(conns, conn)
 			mu.Unlock()
@@ -318,7 +353,7 @@ func temporary(err error) bool {
 		errors.Is(err, syscall.ECONNABORTED) || errors.Is(err, syscall.EINTR) || errors.Is(err, syscall.ENOBUFS)
 }
 
-func (p *Program) answer(ctx context.Context, conn net.Conn) {
+func (p *Program) answer(ctx context.Context, conn net.Conn, build string) {
 	defer conn.Close()
 	if err := samePeer(conn); err != nil {
 		return
@@ -329,29 +364,14 @@ func (p *Program) answer(ctx context.Context, conn net.Conn) {
 		return
 	}
 	conn.SetReadDeadline(time.Time{})
+	if req.Build != build {
+		conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		// Status and message are for commands from before the build check.
+		json.NewEncoder(conn).Encode(response{Build: build, Stderr: otherBuild(p.Name), Code: ExitFailed})
+		return
+	}
 	var stdout, stderr bytes.Buffer
-	code := p.runGuarded(ctx, req.Args, &stdout, &stderr)
+	code := p.run(ctx, req.Command, &stdout, &stderr, false)
 	conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
-	json.NewEncoder(conn).Encode(response{Stdout: stdout.String(), Stderr: stderr.String(), Code: code})
-}
-
-// runGuarded runs a command and turns a handler's panic into a failure of
-// that command alone, so the daemon keeps serving the others.
-func (p *Program) runGuarded(ctx context.Context, args []string, stdout, stderr io.Writer) (code int) {
-	defer func() {
-		r := recover()
-		if r == nil {
-			return
-		}
-		fmt.Fprintf(os.Stderr, "%s: panic in %q: %v\n%s", p.Name, args, r, debug.Stack())
-		fmt.Fprintf(stderr, "%s: internal error: %v (see the daemon's log)\n", p.Name, r)
-		code = ExitUnconfirmed // a change may have happened before the panic
-		if root, err := p.Command(); err == nil {
-			path := root.Route(args).Path
-			if len(path) < 2 || path[1] == VerbScan {
-				code = ExitFailed
-			}
-		}
-	}()
-	return p.run(ctx, args, stdout, stderr, false)
+	json.NewEncoder(conn).Encode(response{Build: build, Stdout: stdout.String(), Stderr: stderr.String(), Code: code})
 }

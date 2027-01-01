@@ -54,5 +54,14 @@ facets) and returns once the change is confirmed.
 A subcommand of a machine-spirit that does something without being read or
 set, such as recalling the next preset.
 
+**Consent**:
+The master's agreement to a consequence a command asks about before it
+changes anything, such as discarding unsaved changes. Given with `--consent`.
+The lexmechanic only asks; a cogitator puts the question to its master.
+
+**Foresee**:
+To say what a command would do, and whether it needs consent, without doing
+it: `--foresee`. As in servitor, nothing is performed.
+
 **Stale**:
 An enlistment whose executable is gone or has changed since it enlisted.

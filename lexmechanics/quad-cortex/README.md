@@ -23,7 +23,7 @@ quad-cortex connection enact paused     # release the unit for Cortex Control
 | Machine-spirit | Facets | Omens | Hardware |
 |---|---|---|---|
 | `scene` | | A–H | confirmed |
-| `preset` | | position in the setlist, from 0; incantations `next`, `previous` | from captures |
+| `preset` | | position in the setlist, from 0; incantations `next`, `previous` | confirmed |
 | `mute` | ROW | on, off (the row's output) | confirmed |
 | `gate` | ROW | on, off (the row input's noise gate) | confirmed |
 | `bypass` | CELL | on (bypassed), off (enabled) | confirmed |
@@ -33,8 +33,15 @@ quad-cortex connection enact paused     # release the unit for Cortex Control
 
 Two things to know about `preset`:
 - Recalling a preset discards unsaved changes to the live one, exactly as on
-  the unit. Check `dirty scan` first if that matters. Enacting the position
-  that is already loaded does nothing.
+  the unit. When there are any, the command asks first: it changes nothing,
+  prints the question and exits with status 4. Repeat it with `--consent` to
+  go ahead, or add `--foresee` to only see what would happen. Muting a row
+  counts as an unsaved change. Enacting the position that is already loaded
+  does nothing.
+- The unit reports unsaved changes up to 0.7 s after an edit. A recall within
+  a second of a mute, gate, bypass or param command waits for that report, so
+  it can't miss the change. An edit made on the unit itself in the instant
+  before a recall can still go unnoticed.
 - What the unit does on `preset next` past the last preset of a setlist
   hasn't been tried yet.
 
@@ -69,6 +76,12 @@ daemon that holds the connection:
 - The daemon reconnects by itself when the unit is unplugged or turned off.
 - Each command answers in milliseconds from the daemon's state, which the
   unit's own pushes keep current. That includes changes you make on the unit.
+- While the unit is away, commands fail at once. The daemon looks for it
+  again every 30 seconds at the latest, so it can take that long after you
+  turn the unit on.
+- After installing a new version, restart the daemon
+  (`systemctl --user restart quad-cortex`, or stop it and start it again). Commands refuse to talk to a
+  daemon of another build.
 - Without a daemon, each command connects on its own and disconnects again.
 
 ```sh

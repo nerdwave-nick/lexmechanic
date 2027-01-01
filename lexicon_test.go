@@ -133,6 +133,18 @@ var lexiconCases = map[string]struct {
 		l.CLI.Command.Commands = append(l.CLI.Command.Commands, nwcli.CommandDescription{Name: "__secret"})
 	}, `"__secret" uses the reserved prefix`},
 	"root is another program": {func(l *Lexicon) { l.CLI.Command.Name = "other" }, `cli root "other" is not the lexmechanic`},
+	"consent with a value": {func(l *Lexicon) {
+		f := &command(l, "preset", "enact").Flags[0]
+		f.Switch, f.Value = false, &nwcli.ValueDescription{Kind: "free"}
+	}, "must be a switch"},
+	"scan with consent": {func(l *Lexicon) {
+		c := command(l, "scene", "scan")
+		c.Flags = append(c.Flags, nwcli.FlagDescription{Name: "consent", Switch: true})
+	}, "can't take --consent"},
+	"foresee without consent": {func(l *Lexicon) {
+		c := command(l, "preset", "next")
+		c.Flags = c.Flags[1:]
+	}, "no --consent"},
 }
 
 func TestLexiconCheckCatchesBreakage(t *testing.T) {

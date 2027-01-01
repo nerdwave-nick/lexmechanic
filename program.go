@@ -60,8 +60,12 @@ type Spirit struct {
 	Scan func(ctx context.Context, facets []string) (string, error)
 	// Enact brings the spirit into omen for the given facets and returns once
 	// the change is confirmed. Return an error wrapping ErrUnconfirmed when
-	// the outcome is unknown.
+	// the outcome is unknown, and NeedsConsent, before changing anything, when
+	// the caller should agree to a consequence first.
 	Enact func(ctx context.Context, facets []string, omen string) error
+	// Foresees says that Enact changes nothing while Foreseeing. Only then
+	// does enact offer --foresee.
+	Foresees bool
 
 	Incantations []*Incantation
 }
@@ -75,13 +79,15 @@ type Facet struct {
 // Incantation is a command of a machine-spirit that does something without
 // being read or set. Operands' values are checked before Run, but not their
 // number beyond Max: Run must check that the operands it needs were given,
-// and return an error wrapping ErrUsage if not.
+// and return an error wrapping ErrUsage if not. Like Enact, Run may return
+// NeedsConsent, and Foresees says that it changes nothing while Foreseeing.
 type Incantation struct {
 	Name        string
 	Summary     string
 	Description string
 	Operands    nwcli.Operands
 	Run         func(ctx context.Context, operands []string) error
+	Foresees    bool
 }
 
 // ErrUnconfirmed marks an outcome the lexmechanic cannot confirm: the change
@@ -150,6 +156,9 @@ func (p *Program) checkDeclaration() error {
 		}
 		if s.Scan == nil && s.Enact == nil && len(s.Incantations) == 0 {
 			fail("machine-spirit %q has no Scan, Enact or incantations", s.Name)
+		}
+		if s.Foresees && s.Enact == nil {
+			fail("machine-spirit %q foresees without an Enact", s.Name)
 		}
 		for _, f := range s.Facets {
 			if f.Name == "" {
@@ -229,10 +238,11 @@ func (s *Spirit) command() *nwcli.Command {
 			Name:     VerbEnact,
 			Summary:  "Bring " + s.Name + " into an omen; returns once confirmed",
 			Operands: operands(all),
+			Flags:    changeFlags(s.Foresees),
 		})
 	}
 	for _, i := range s.Incantations {
-		c.Commands = append(c.Commands, &nwcli.Command{Name: i.Name, Summary: i.Summary, Description: i.Description, Operands: i.Operands})
+		c.Commands = append(c.Commands, &nwcli.Command{Name: i.Name, Summary: i.Summary, Description: i.Description, Operands: i.Operands, Flags: changeFlags(i.Foresees)})
 	}
 	return c
 }
