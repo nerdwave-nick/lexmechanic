@@ -26,11 +26,20 @@ func main() {
 func run(ctx context.Context, args []string) int {
 	cfg, err := loadConfig(configPath())
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "quad-cortex: %v\n", err)
-		return 1
+		// Keep help and the lex namespace usable; without aliases, commands
+		// that use one fail with a usage error.
+		fmt.Fprintf(os.Stderr, "quad-cortex: ignoring the config: %v\n", err)
+		cfg = &config{}
+		cfg.resolve()
 	}
+	journald := os.Getenv("JOURNAL_STREAM") != "" // journald adds its own timestamps
 	logf := func(format string, a ...any) {
-		fmt.Fprintf(os.Stderr, "%s quad-cortex: %s\n", time.Now().Format(time.TimeOnly), fmt.Sprintf(format, a...))
+		msg := fmt.Sprintf(format, a...)
+		if journald {
+			fmt.Fprintln(os.Stderr, msg)
+			return
+		}
+		fmt.Fprintf(os.Stderr, "%s quad-cortex: %s\n", time.Now().Format(time.TimeOnly), msg)
 	}
 	r := newRig(connectUSB, logf)
 	defer r.Close() // disconnects cleanly after a direct command

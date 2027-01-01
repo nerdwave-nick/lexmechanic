@@ -89,7 +89,7 @@ func (c *config) row(s string) (quadcortex.Row, error) {
 	}
 	r, err := quadcortex.ParseRow(s)
 	if err != nil {
-		return 0, fmt.Errorf("ROW %q is not a row (1A, 1B, 2A, 2B) or an alias", s)
+		return 0, usageError(fmt.Sprintf("ROW %q is not a row (1A, 1B, 2A, 2B) or an alias", s))
 	}
 	return r, nil
 }
@@ -101,7 +101,7 @@ func (c *config) cell(s string) (quadcortex.Cell, error) {
 	}
 	cell, err := quadcortex.ParseCell(s)
 	if err != nil {
-		return quadcortex.Cell{}, fmt.Errorf("CELL %q is not a cell (like 2B/8) or an alias", s)
+		return quadcortex.Cell{}, usageError(fmt.Sprintf("CELL %q is not a cell (like 2B/8) or an alias", s))
 	}
 	return cell, nil
 }

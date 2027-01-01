@@ -14,6 +14,7 @@ import (
 	"time"
 
 	quadcortex "github.com/nerdwave-nick/go-quadcortex/coros4.2.0"
+	"github.com/nerdwave-nick/lexmechanic"
 )
 
 // fakeDevice is a Quad Cortex session in memory.
@@ -101,7 +102,8 @@ func (f *fakeDevice) SetBypass(_ context.Context, c quadcortex.Cell, b bool) err
 }
 
 func (f *fakeDevice) SetParameter(_ context.Context, c quadcortex.Cell, i int, v float64) error {
-	return f.write(func() { f.blocks[c].Params[i] = v })
+	// Like the unit, keep the value as a float32.
+	return f.write(func() { f.blocks[c].Params[i] = float64(float32(v)) })
 }
 
 func (f *fakeDevice) Done() <-chan struct{} { return f.done }
@@ -156,7 +158,7 @@ func quiet(string, ...any) {}
 
 func testRig(c *connector) *rig {
 	r := newRig(c.connect, quiet)
-	r.connectWait, r.minBackoff, r.maxBackoff = 500*time.Millisecond, 10*time.Millisecond, 20*time.Millisecond
+	r.connectWait, r.minBackoff, r.maxBackoff, r.minSession = 500*time.Millisecond, 10*time.Millisecond, 20*time.Millisecond, 0
 	return r
 }
 
@@ -231,12 +233,14 @@ func TestSpiritErrors(t *testing.T) {
 		code int
 		want string
 	}{
-		{[]string{"mute", "scan", "guitar"}, 1, `ROW "guitar" is not a row`},
+		{[]string{"mute", "scan", "guitar"}, 2, `ROW "guitar" is not a row`},
+		{[]string{"connection", "enact", "active"}, 0, ""},
 		{[]string{"bypass", "scan", "1A/1"}, 1, "no block at 1A/1"},
 		{[]string{"param", "scan", "2B/8", "9"}, 1, "has no parameter 9"},
 		{[]string{"scene", "enact", "Z"}, 2, "is not one of"},
 		{[]string{"param", "enact", "2B/8", "1", "2"}, 2, "out of range"},
 		{[]string{"connection", "enact", "paused"}, 1, "pausing needs the daemon"},
+		{[]string{"preset", "enact", "1.5"}, 2, "not a step of 1"},
 	} {
 		code, _, errOut := invoke(t, r, cfg, tc.args...)
 		if code != tc.code || !strings.Contains(errOut, tc.want) {
@@ -308,7 +312,8 @@ func TestRigReconnectsPausesAndResumes(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- r.Run(ctx) }()
 
-	d, err := r.device(context.Background())
+	daemon := lexmechanic.WithDaemon(context.Background())
+	d, err := r.device(daemon)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,23 +325,23 @@ func TestRigReconnectsPausesAndResumes(t *testing.T) {
 		t.Fatal("still holding the unplugged session")
 	}
 
-	if err := r.setPaused(true); err != nil {
+	if err := r.setPaused(daemon, true); err != nil {
 		t.Fatal(err)
 	}
 	if !c.last().closed.Load() {
 		t.Fatal("pausing must close the session to release the unit")
 	}
-	if _, err := r.device(context.Background()); !errors.Is(err, errPaused) {
+	if _, err := r.device(daemon); !errors.Is(err, errPaused) {
 		t.Fatalf("device while paused = %v", err)
 	}
 	time.Sleep(50 * time.Millisecond)
 	if c.attempts.Load() != 2 {
 		t.Fatal("a paused rig must not reconnect")
 	}
-	if err := r.setPaused(false); err != nil {
+	if err := r.setPaused(daemon, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.device(context.Background()); err != nil {
+	if _, err := r.device(daemon); err != nil {
 		t.Fatalf("after resuming: %v", err)
 	}
 	if c.attempts.Load() != 3 {
@@ -361,12 +366,13 @@ func TestRigWaitsThenReportsTheLastError(t *testing.T) {
 	defer cancel()
 	go r.Run(ctx)
 	waitFor(t, "an attempt", func() bool { return c.attempts.Load() > 0 })
-	_, err := r.device(context.Background())
+	daemon := lexmechanic.WithDaemon(context.Background())
+	_, err := r.device(daemon)
 	if err == nil || !strings.Contains(err.Error(), "no Quad Cortex found") {
 		t.Fatalf("device = %v", err)
 	}
 	c.fail.Store(false)
-	if _, err := r.device(context.Background()); err != nil {
+	if _, err := r.device(daemon); err != nil {
 		t.Fatalf("after the unit appears: %v", err)
 	}
 }
@@ -410,8 +416,116 @@ func TestResumeRetriesPromptly(t *testing.T) {
 	go r.Run(ctx)
 	// Let the backoff grow well past the test's patience.
 	waitFor(t, "several attempts", func() bool { return c.attempts.Load() >= 6 })
-	r.setPaused(true)
+	daemon := lexmechanic.WithDaemon(context.Background())
+	r.setPaused(daemon, true)
 	c.fail.Store(false)
-	r.setPaused(false)
+	r.setPaused(daemon, false)
 	waitFor(t, "a prompt reconnect after resuming", func() bool { return r.current() != nil })
+}
+
+func TestReviewFixes(t *testing.T) {
+	c := &connector{}
+	r, cfg := testRig(c), testConfig(t)
+
+	// Parameters scan back exactly as enacted, despite float32 storage.
+	if code, _, _ := invoke(t, r, cfg, "param", "enact", "2B/8", "1", "0.1"); code != 0 {
+		t.Fatal("param enact failed")
+	}
+	if _, out, _ := invoke(t, r, cfg, "param", "scan", "2B/8", "1"); out != "0.1\n" {
+		t.Fatalf("param scan after 0.1 = %q", out)
+	}
+	// Whole numbers written as decimals are accepted.
+	if code, _, errOut := invoke(t, r, cfg, "param", "scan", "2B/8", "1.0"); code != 0 {
+		t.Fatalf("INDEX 1.0 = %d %q", code, errOut)
+	}
+	// Enacting the loaded preset changes nothing (no reload, no lost edits).
+	d := c.last()
+	d.mu.Lock()
+	d.dirty = false
+	d.mu.Unlock()
+	if code, _, _ := invoke(t, r, cfg, "preset", "enact", "2"); code != 0 || d.Dirty() {
+		t.Fatalf("preset enact at the current position reloaded it: %d dirty=%v", code, d.Dirty())
+	}
+	// An unknown preset can't be scanned.
+	d.mu.Lock()
+	d.preset = quadcortex.PresetRef{}
+	d.mu.Unlock()
+	if code, _, errOut := invoke(t, r, cfg, "preset", "scan"); code != 1 || !strings.Contains(errOut, "unknown") {
+		t.Fatalf("preset scan without a setlist = %d %q", code, errOut)
+	}
+}
+
+func TestDaemonCommandsNeverConnectOnTheirOwn(t *testing.T) {
+	c := &connector{}
+	r := testRig(c)
+	daemon := lexmechanic.WithDaemon(context.Background())
+	got := make(chan error, 1)
+	go func() { // a forwarded command arriving before Run has started
+		_, err := r.device(daemon)
+		got <- err
+	}()
+	time.Sleep(30 * time.Millisecond)
+	if c.attempts.Load() != 0 {
+		t.Fatal("a daemon command connected on its own")
+	}
+	ctx, cancel := context.WithCancel(daemon)
+	defer cancel()
+	go r.Run(ctx)
+	if err := <-got; err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(30 * time.Millisecond)
+	if c.attempts.Load() != 1 {
+		t.Fatalf("attempts = %d, want exactly 1", c.attempts.Load())
+	}
+}
+
+// slowConnector blocks in connect until its context ends, like a handshake
+// with an unresponsive unit, and remembers whether a session ended up open.
+type slowConnector struct {
+	started chan struct{}
+	ended   atomic.Bool
+}
+
+func (s *slowConnector) connect(ctx context.Context) (device, error) {
+	close(s.started)
+	<-ctx.Done()
+	s.ended.Store(true)
+	return nil, ctx.Err()
+}
+
+func TestPauseCancelsAConnectInProgress(t *testing.T) {
+	s := &slowConnector{started: make(chan struct{})}
+	r := newRig(s.connect, quiet)
+	daemon := lexmechanic.WithDaemon(context.Background())
+	ctx, cancel := context.WithCancel(daemon)
+	defer cancel()
+	go r.Run(ctx)
+	<-s.started
+	if err := r.setPaused(daemon, true); err != nil {
+		t.Fatal(err)
+	}
+	if !s.ended.Load() {
+		t.Fatal("setPaused returned while the handshake still held the unit")
+	}
+}
+
+func TestShortSessionsBackOff(t *testing.T) {
+	var attempts atomic.Int32
+	dying := func(context.Context) (device, error) {
+		attempts.Add(1)
+		d := newFakeDevice()
+		d.unplug(errors.New("taken away again"))
+		return d, nil
+	}
+	r := newRig(dying, quiet)
+	r.minBackoff, r.maxBackoff, r.minSession = 20*time.Millisecond, time.Second, time.Hour
+	ctx, cancel := context.WithCancel(lexmechanic.WithDaemon(context.Background()))
+	go r.Run(ctx)
+	time.Sleep(300 * time.Millisecond)
+	cancel()
+	// 20+40+80+160 ms fit into 300 ms: about five attempts, not hundreds.
+	if n := attempts.Load(); n < 2 || n > 7 {
+		t.Fatalf("attempts in 300ms = %d, want a backing-off handful", n)
+	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 
 	quadcortex "github.com/nerdwave-nick/go-quadcortex/coros4.2.0"
@@ -29,7 +30,7 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 		}
 		if err := fn(d); err != nil {
 			if errors.Is(err, quadcortex.ErrUnconfirmedWrite) {
-				return fmt.Errorf("%w: %v", lexmechanic.ErrUnconfirmed, err)
+				return fmt.Errorf("%w: %w", lexmechanic.ErrUnconfirmed, err)
 			}
 			return err
 		}
@@ -85,10 +86,16 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 				Name: "preset", Summary: "The loaded preset's position in its setlist (from 0)",
 				Omen: lexmechanic.Number(nwcli.AtLeast(0).Every(1)), OmenName: "POSITION",
 				Scan: func(ctx context.Context, _ []string) (string, error) {
-					return read(ctx, func(d device) (string, error) { return strconv.Itoa(d.Preset().Position), nil })
+					return read(ctx, func(d device) (string, error) {
+						p := d.Preset()
+						if p.Setlist == "" {
+							return "", errors.New("the loaded preset is unknown")
+						}
+						return strconv.Itoa(p.Position), nil
+					})
 				},
 				Enact: func(ctx context.Context, _ []string, omen string) error {
-					pos, err := strconv.Atoi(omen)
+					pos, err := integer("POSITION", omen)
 					if err != nil {
 						return err
 					}
@@ -96,6 +103,9 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 						p := d.Preset()
 						if p.Setlist == "" {
 							return errors.New("the loaded preset's setlist is unknown")
+						}
+						if p.Position == pos {
+							return nil // already loaded: recalling again would discard unsaved changes
 						}
 						p.Position = pos
 						return d.RecallPreset(ctx, p)
@@ -184,7 +194,10 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 						if !ok {
 							return "", fmt.Errorf("the block at %v has no parameter %d", c, index)
 						}
-						return strconv.FormatFloat(v, 'g', -1, 64), nil
+						// Parameters travel as float32: print the shortest
+						// decimal that reads back as the same float32, so
+						// `enact … 0.1` scans as 0.1.
+						return strconv.FormatFloat(v, 'f', -1, 32), nil
 					})
 				},
 				Enact: func(ctx context.Context, f []string, omen string) error {
@@ -220,8 +233,8 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 					}
 					return "active", nil
 				},
-				Enact: func(_ context.Context, _ []string, omen string) error {
-					return r.setPaused(omen == "paused")
+				Enact: func(ctx context.Context, _ []string, omen string) error {
+					return r.setPaused(ctx, omen == "paused")
 				},
 			},
 		},
@@ -244,12 +257,28 @@ func cellIndex(cfg *config, f []string) (quadcortex.Cell, int, error) {
 	if err != nil {
 		return quadcortex.Cell{}, 0, err
 	}
-	index, err := strconv.Atoi(f[1])
+	index, err := integer("INDEX", f[1])
 	if err != nil {
 		return quadcortex.Cell{}, 0, err
 	}
 	return c, index, nil
 }
+
+// integer reads a whole number, also written as a decimal (3 or 3.0), as
+// the SDK's number check accepts both.
+func integer(name, s string) (int, error) {
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil || f != math.Trunc(f) || math.Abs(f) > math.MaxInt32 {
+		return 0, usageError(fmt.Sprintf("%s %q is not a whole number", name, s))
+	}
+	return int(f), nil
+}
+
+// usageError is an argument the handlers reject; it exits with status 2.
+type usageError string
+
+func (e usageError) Error() string        { return string(e) }
+func (e usageError) Is(target error) bool { return target == lexmechanic.ErrUsage }
 
 // rowCompleter offers the four rows and the row aliases. It never waits for
 // the unit.

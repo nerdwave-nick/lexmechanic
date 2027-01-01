@@ -31,6 +31,13 @@ quad-cortex connection enact paused     # release the unit for Cortex Control
 | `dirty` | | yes, no (read only) | confirmed |
 | `connection` | | active, paused (daemon only) | |
 
+Two things to know about `preset`:
+- Recalling a preset discards unsaved changes to the live one, exactly as on
+  the unit. Check `dirty scan` first if that matters. Enacting the position
+  that is already loaded does nothing.
+- What the unit does on `preset next` past the last preset of a setlist
+  hasn't been tried yet.
+
 "Confirmed" means the operation was run against a unit with go-quadcortex.
 "From captures" means it follows Cortex Control's captured traffic but
 hasn't been run against a unit yet. Inputs can't be muted directly on the
@@ -72,6 +79,11 @@ systemctl --user daemon-reload && systemctl --user enable --now quad-cortex
 
 The daemon listens on `$XDG_RUNTIME_DIR/quad-cortex.sock`, which only your
 user can open.
+
+Every quad-cortex process takes an advisory lock on the unit's hidraw node
+for as long as it holds a session. A direct command therefore never talks to
+the unit while the daemon does. It fails with "another quad-cortex holds the
+unit" instead.
 
 Only one program should talk to the unit at a time. Before opening Cortex
 Control, run `quad-cortex connection enact paused`. The daemon then closes
