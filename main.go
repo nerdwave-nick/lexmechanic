@@ -45,7 +45,7 @@ func (p *Program) run(ctx context.Context, args []string, stdout, stderr io.Writ
 
 	if len(args) > 0 && args[0] == CompleteCommand {
 		if forward && p.Daemon != nil {
-			if code, ok := p.Daemon.forward(ctx, p.Name, args, stdout, stderr); ok {
+			if code, res := p.Daemon.forward(ctx, p.Name, args, stdout, stderr, false, true); res != absent {
 				return code
 			}
 		}
@@ -73,11 +73,13 @@ func (p *Program) run(ctx context.Context, args []string, stdout, stderr io.Writ
 		return p.runLex(ctx, parsed, stdout, stderr)
 	}
 	if forward && p.Daemon != nil {
-		if code, ok := p.Daemon.forward(ctx, p.Name, args, stdout, stderr); ok {
+		mayChange := parsed.Path[1] != VerbScan
+		code, res := p.Daemon.forward(ctx, p.Name, args, stdout, stderr, mayChange, false)
+		switch {
+		case res != absent:
 			return code
-		}
-		if !p.Daemon.Direct {
-			fmt.Fprintf(stderr, "%s: no daemon answers at %s; start it with '%s %s serve'\n", p.Name, p.Daemon.socket(p.Name), p.Name, Namespace)
+		case !p.Daemon.Direct:
+			fmt.Fprintf(stderr, "%s: no daemon is running at %s; start it with '%s %s serve'\n", p.Name, p.Daemon.socket(p.Name), p.Name, Namespace)
 			return ExitFailed
 		}
 	}
@@ -98,8 +100,11 @@ func (p *Program) runSpirit(ctx context.Context, parsed *nwcli.Parsed, stdout, s
 	verb, ops := parsed.Path[1], parsed.Operands
 	fail := func(err error) int {
 		fmt.Fprintf(stderr, "%s: %s %s: %v\n", p.Name, s.Name, verb, err)
-		if errors.Is(err, ErrUnconfirmed) {
+		switch {
+		case errors.Is(err, ErrUnconfirmed):
 			return ExitUnconfirmed
+		case errors.Is(err, ErrUsage):
+			return ExitUsage
 		}
 		return ExitFailed
 	}
@@ -139,7 +144,18 @@ func (p *Program) runSpirit(ctx context.Context, parsed *nwcli.Parsed, stdout, s
 		return ExitOK
 	}
 	i := slices.IndexFunc(s.Incantations, func(i *Incantation) bool { return i.Name == verb })
-	if err := s.Incantations[i].Run(ctx, ops); err != nil {
+	incantation := s.Incantations[i]
+	for n, op := range ops {
+		v := incantation.Operands.ValueAt(n)
+		name := "operand"
+		if n < len(incantation.Operands.Positions) {
+			name = incantation.Operands.Positions[n].Name
+		}
+		if err := checkValue(name, v, op); err != nil {
+			return usage("%v", err)
+		}
+	}
+	if err := incantation.Run(ctx, ops); err != nil {
 		return fail(err)
 	}
 	return ExitOK
@@ -237,6 +253,10 @@ func (p *Program) runLex(ctx context.Context, parsed *nwcli.Parsed, stdout, stde
 			return fail(err)
 		}
 	case "completion":
+		if len(parsed.Operands) != 1 {
+			fmt.Fprintf(stderr, "%s: %s completion: name a shell: bash, zsh or fish\n", p.Name, Namespace)
+			return ExitUsage
+		}
 		if err := nwcli.WriteScript(stdout, parsed.Operands[0], p.Name, CompleteCommand); err != nil {
 			return fail(err)
 		}

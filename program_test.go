@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -358,7 +360,7 @@ func startDaemon(t *testing.T, p *Program) (stop func()) {
 }
 
 func TestDaemonForwards(t *testing.T) {
-	socket := filepath.Join(t.TempDir(), "rig.sock")
+	socket := privateSocket(t)
 	daemonUnit, clientUnit := newUnit(), newUnit()
 	var ran atomic.Bool
 	daemon := testProgram(daemonUnit)
@@ -398,8 +400,8 @@ func TestDaemonForwards(t *testing.T) {
 	if !ran.Load() {
 		t.Fatal("Daemon.Run did not run")
 	}
-	// A second daemon on a live socket refuses.
-	if err := daemon.Serve(context.Background()); err == nil || !strings.Contains(err.Error(), "already answers") {
+	// A second daemon refuses: the lock is taken.
+	if err := daemon.Serve(context.Background()); err == nil || !strings.Contains(err.Error(), "already runs") {
 		t.Fatalf("second daemon: %v", err)
 	}
 	stop()
@@ -409,10 +411,13 @@ func TestDaemonForwards(t *testing.T) {
 }
 
 func TestDaemonDirectAndStaleSocket(t *testing.T) {
-	socket := filepath.Join(t.TempDir(), "rig.sock")
-	if err := os.WriteFile(socket, nil, 0o600); err != nil { // stale leftover
+	socket := privateSocket(t)
+	stale, err := net.Listen("unix", socket) // a dead daemon's leftover socket
+	if err != nil {
 		t.Fatal(err)
 	}
+	stale.(*net.UnixListener).SetUnlinkOnClose(false)
+	stale.Close()
 	u := newUnit()
 	direct := testProgram(u)
 	direct.Daemon = &Daemon{Socket: socket, Direct: true}
@@ -427,10 +432,143 @@ func TestDaemonDirectAndStaleSocket(t *testing.T) {
 
 func TestDaemonRunErrorStopsServing(t *testing.T) {
 	p := testProgram(newUnit())
-	p.Daemon = &Daemon{Socket: filepath.Join(t.TempDir(), "rig.sock"), Run: func(context.Context) error {
+	p.Daemon = &Daemon{Socket: privateSocket(t), Run: func(context.Context) error {
 		return errors.New("device gone for good")
 	}}
 	if err := p.Serve(context.Background()); err == nil || !strings.Contains(err.Error(), "device gone") {
 		t.Fatalf("serve = %v", err)
+	}
+}
+
+// privateSocket returns a socket path in a directory only this user can use.
+func privateSocket(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "run")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(dir, "rig.sock")
+}
+
+func TestDeclarationAndUsageChecks(t *testing.T) {
+	for name, p := range map[string]*Program{
+		"empty spirit":      {Name: "x", Spirits: []*Spirit{{Name: "idle"}}},
+		"unknown completer": {Name: "x", Spirits: []*Spirit{{Name: "a", Facets: []Facet{{Name: "F", Value: Dynamic("nope")}}, Scan: func(context.Context, []string) (string, error) { return "", nil }}}},
+	} {
+		if code, _, errOut := invoke(p, "--help"); code != ExitFailed || !strings.Contains(errOut, "refusing to start") {
+			t.Errorf("%s: %d %q", name, code, errOut)
+		}
+	}
+	p := testProgram(newUnit())
+	if code, _, errOut := invoke(p, "lex", "completion"); code != ExitUsage || !strings.Contains(errOut, "name a shell") {
+		t.Errorf("completion without a shell: %d %q", code, errOut)
+	}
+	p.Spirits[0].Enact = func(context.Context, []string, string) error { return fmt.Errorf("alias: %w", ErrUsage) }
+	if code, _, _ := invoke(p, "scene", "enact", "B"); code != ExitUsage {
+		t.Errorf("ErrUsage = %d, want 2", code)
+	}
+	var got []string
+	p = testProgram(newUnit()) // a fresh tree for the added incantation
+	p.Spirits[4].Incantations = append(p.Spirits[4].Incantations, &Incantation{
+		Name: "go", Operands: nwcli.Operands{Usage: "WAY", Max: 1, Value: Choice("up", "down")},
+		Run: func(_ context.Context, ops []string) error { got = ops; return nil },
+	})
+	if code, _, errOut := invoke(p, "preset", "go", "sideways"); code != ExitUsage || !strings.Contains(errOut, `"sideways" is not one of up, down`) {
+		t.Errorf("incantation operand: %d %q", code, errOut)
+	}
+	if code, _, _ := invoke(p, "preset", "go", "up"); code != ExitOK || len(got) != 1 || got[0] != "up" {
+		t.Errorf("valid incantation operand: %d %v", code, got)
+	}
+}
+
+func TestDaemonRobustness(t *testing.T) {
+	socket := privateSocket(t)
+	p := testProgram(newUnit())
+	var inDaemon atomic.Bool
+	p.Spirits[3].Scan = func(ctx context.Context, _ []string) (string, error) {
+		inDaemon.Store(InDaemon(ctx))
+		return "no", nil
+	}
+	p.Daemon = &Daemon{Socket: socket, Run: func(ctx context.Context) error {
+		if !InDaemon(ctx) {
+			return errors.New("Run's context is not marked as the daemon's")
+		}
+		<-ctx.Done()
+		return nil
+	}}
+	// A non-socket file at the path is never removed.
+	os.WriteFile(socket, []byte("precious"), 0o600)
+	if err := p.Serve(context.Background()); err == nil || !strings.Contains(err.Error(), "not a socket") {
+		t.Fatalf("serve over a file = %v", err)
+	}
+	os.Remove(socket)
+
+	stop := startDaemon(t, p)
+	client := testProgram(newUnit())
+	client.Daemon = &Daemon{Socket: socket}
+	if code, _, _ := invoke(client, "dirty", "scan"); code != ExitOK || !inDaemon.Load() {
+		t.Fatalf("handlers in the daemon must see InDaemon: %d %v", code, inDaemon.Load())
+	}
+	if InDaemon(context.Background()) {
+		t.Fatal("a plain context is not the daemon's")
+	}
+	// An idle client doesn't keep the daemon from stopping.
+	idle, err := net.Dial("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer idle.Close()
+	time.Sleep(20 * time.Millisecond)
+	stopped := make(chan struct{})
+	go func() { stop(); close(stopped) }()
+	select {
+	case <-stopped:
+	case <-time.After(2 * time.Second):
+		t.Fatal("an idle client blocked shutdown")
+	}
+}
+
+func TestForwardingFailuresAndDirect(t *testing.T) {
+	// A path that exists but refuses connections counts as no daemon.
+	socket := privateSocket(t)
+	l, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Close() // leaves nothing listening
+	u := newUnit()
+	direct := testProgram(u)
+	direct.Daemon = &Daemon{Socket: socket, Direct: true}
+	if code, _, _ := invoke(direct, "scene", "enact", "C"); code != ExitOK || u.scene != "C" {
+		t.Fatalf("direct after a refused dial: %d %q", code, u.scene)
+	}
+	// A daemon that accepts but never answers: reads exit 1 and changes 3,
+	// within the request timeout; completion falls back to local.
+	hang := privateSocket(t)
+	hl, err := net.Listen("unix", hang)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hl.Close()
+	go func() {
+		for {
+			c, err := hl.Accept()
+			if err != nil {
+				return
+			}
+			go func() { io.Copy(io.Discard, c) }()
+		}
+	}()
+	client := testProgram(newUnit())
+	client.Daemon = &Daemon{Socket: hang, RequestTimeout: 100 * time.Millisecond}
+	if code, _, _ := invoke(client, "scene", "scan"); code != ExitFailed {
+		t.Errorf("hung daemon, scan = %d, want 1", code)
+	}
+	if code, _, _ := invoke(client, "scene", "enact", "B"); code != ExitUnconfirmed {
+		t.Errorf("hung daemon, enact = %d, want 3", code)
+	}
+	start := time.Now()
+	if code, out, _ := invoke(client, "__complete", "mute", "scan", ""); code != ExitOK || !strings.HasPrefix(out, "1A\n2B\n") || time.Since(start) > 2*time.Second {
+		t.Errorf("hung daemon, completion = %d %q after %v", code, out, time.Since(start))
 	}
 }

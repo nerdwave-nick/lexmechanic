@@ -8,11 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
 	"strconv"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -20,18 +22,42 @@ import (
 // one long-lived process (which can hold a device connection), and every
 // other invocation forwards its arguments over a Unix socket and replays the
 // daemon's output and exit status. Help and the lex namespace never forward.
+//
+// Only one daemon per socket runs at a time (a lock file next to the socket
+// decides), and both ends check that the other runs as the same user.
 type Daemon struct {
 	// Socket is the socket's path. Default: $XDG_RUNTIME_DIR/<name>.sock,
-	// or <temp dir>/<name>-<uid>.sock without XDG_RUNTIME_DIR.
+	// or daemon.sock in a private <temp dir>/<name>-<uid> directory without
+	// XDG_RUNTIME_DIR.
 	Socket string
-	// Direct runs the handlers in the invoking process when no daemon
-	// answers, instead of failing.
+	// Direct runs the handlers in the invoking process when no daemon is
+	// running, instead of failing. It never applies when a daemon exists but
+	// can't be reached.
 	Direct bool
-	// Run, when set, runs alongside the daemon until ctx ends, e.g. to keep
-	// a device connected. If it returns an error, serving stops.
+	// Run, when set, runs alongside the daemon until ctx ends, e.g. to keep a
+	// device connected. If it returns an error, serving stops with it.
 	Run func(ctx context.Context) error
 	// DialTimeout bounds connecting to the daemon (default 200ms).
 	DialTimeout time.Duration
+	// RequestTimeout bounds a forwarded command (default 2 minutes).
+	// Completion always gets 500ms and then completes locally.
+	RequestTimeout time.Duration
+}
+
+type inDaemonKey struct{}
+
+// InDaemon reports whether ctx belongs to a running daemon: Daemon.Run's
+// context and the context of every command the daemon answers. Handlers use
+// it to tell the daemon from a direct invocation.
+func InDaemon(ctx context.Context) bool {
+	in, _ := ctx.Value(inDaemonKey{}).(bool)
+	return in
+}
+
+// WithDaemon marks ctx as a daemon's, as Serve does for Daemon.Run and the
+// commands it answers. It is for tests and for daemons not run by Serve.
+func WithDaemon(ctx context.Context) context.Context {
+	return context.WithValue(ctx, inDaemonKey{}, true)
 }
 
 func (d *Daemon) socket(name string) string {
@@ -41,7 +67,39 @@ func (d *Daemon) socket(name string) string {
 	if dir := os.Getenv("XDG_RUNTIME_DIR"); filepath.IsAbs(dir) {
 		return filepath.Join(dir, name+".sock")
 	}
-	return filepath.Join(os.TempDir(), name+"-"+strconv.Itoa(os.Getuid())+".sock")
+	return filepath.Join(os.TempDir(), name+"-"+strconv.Itoa(os.Getuid()), "daemon.sock")
+}
+
+func (d *Daemon) dialTimeout() time.Duration {
+	if d.DialTimeout > 0 {
+		return d.DialTimeout
+	}
+	return 200 * time.Millisecond
+}
+
+// privateDir makes sure the directory holding the socket exists and that
+// only this user can use it: created 0700 if missing; an existing one must be
+// a real directory owned by this user and closed to others. The default
+// runtime directory is trusted as it is.
+func (d *Daemon) privateDir(path string) error {
+	dir := filepath.Dir(path)
+	if d.Socket == "" && filepath.IsAbs(os.Getenv("XDG_RUNTIME_DIR")) {
+		return nil
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%s is not a directory", dir)
+	}
+	if err := ownedPrivately(info); err != nil {
+		return fmt.Errorf("%s: %w", dir, err)
+	}
+	return nil
 }
 
 // request and response are the daemon's protocol: one JSON object each way
@@ -56,40 +114,72 @@ type response struct {
 	Code   int    `json:"code"`
 }
 
-// forward sends args to the daemon. ok is false when no daemon answers, so
-// the caller may run the command itself.
-func (d *Daemon) forward(ctx context.Context, name string, args []string, stdout, stderr io.Writer) (code int, ok bool) {
-	timeout := d.DialTimeout
-	if timeout == 0 {
-		timeout = 200 * time.Millisecond
-	}
-	dialer := net.Dialer{Timeout: timeout}
-	conn, err := dialer.DialContext(ctx, "unix", d.socket(name))
+const maxRequest = 1 << 20
+
+type forwardResult int
+
+const (
+	answered forwardResult = iota // the daemon answered; use its exit status
+	absent                        // no daemon runs (or completion timed out)
+	failed                        // a daemon exists but the exchange failed; already reported
+)
+
+// forward sends args to the daemon. mayChange says whether the command can
+// change something, which decides the exit status when the daemon stops
+// answering midway.
+func (d *Daemon) forward(ctx context.Context, name string, args []string, stdout, stderr io.Writer, mayChange, completion bool) (int, forwardResult) {
+	path := d.socket(name)
+	dialer := net.Dialer{Timeout: d.dialTimeout()}
+	conn, err := dialer.DialContext(ctx, "unix", path)
 	if err != nil {
-		return 0, false
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
+			return 0, absent
+		}
+		fmt.Fprintf(stderr, "%s: can't reach the daemon at %s: %v\n", name, path, err)
+		return ExitFailed, failed
 	}
 	defer conn.Close()
+	if err := samePeer(conn); err != nil {
+		fmt.Fprintf(stderr, "%s: refusing the daemon at %s: %v\n", name, path, err)
+		return ExitFailed, failed
+	}
+	timeout := d.RequestTimeout
+	if timeout <= 0 {
+		timeout = 2 * time.Minute
+	}
+	if completion {
+		timeout = 500 * time.Millisecond
+	}
+	conn.SetDeadline(time.Now().Add(timeout))
 	stop := context.AfterFunc(ctx, func() { conn.SetDeadline(time.Unix(1, 0)) })
 	defer stop()
+
+	lost := func(what string, err error) (int, forwardResult) {
+		if completion {
+			return 0, absent // complete locally instead
+		}
+		fmt.Fprintf(stderr, "%s: %s the daemon: %v\n", name, what, err)
+		if mayChange {
+			return ExitUnconfirmed, failed // the request may have reached it
+		}
+		return ExitFailed, failed
+	}
 	if err := json.NewEncoder(conn).Encode(request{Args: args}); err != nil {
-		fmt.Fprintf(stderr, "%s: talking to the daemon: %v\n", name, err)
-		return ExitFailed, true
+		return lost("sending to", err)
 	}
 	var resp response
-	if err := json.NewDecoder(bufio.NewReader(conn)).Decode(&resp); err != nil {
-		// The request reached the daemon; a change may have happened.
-		fmt.Fprintf(stderr, "%s: no answer from the daemon: %v\n", name, err)
-		return ExitUnconfirmed, true
+	if err := json.NewDecoder(bufio.NewReader(io.LimitReader(conn, 64*maxRequest))).Decode(&resp); err != nil {
+		return lost("no answer from", err)
 	}
 	io.WriteString(stdout, resp.Stdout)
 	io.WriteString(stderr, resp.Stderr)
-	return resp.Code, true
+	return resp.Code, answered
 }
 
-// Serve runs the daemon until ctx ends: it listens on the socket, answers
-// forwarded commands with the Program's handlers, and runs Daemon.Run
-// alongside. A stale socket left by a dead daemon is replaced; a live one
-// makes Serve fail.
+// Serve runs the daemon until ctx ends: it takes the daemon lock, listens on
+// the socket, answers forwarded commands with the Program's handlers, and
+// runs Daemon.Run alongside. It returns ctx's error after a requested stop,
+// and any other error that ends serving.
 func (p *Program) Serve(ctx context.Context) error {
 	if p.Daemon == nil {
 		return errors.New("the program has no daemon")
@@ -97,14 +187,24 @@ func (p *Program) Serve(ctx context.Context) error {
 	if _, err := p.Command(); err != nil {
 		return err
 	}
-	path := p.Daemon.socket(p.Name)
-	if conn, err := net.DialTimeout("unix", path, 200*time.Millisecond); err == nil {
-		conn.Close()
-		return fmt.Errorf("a daemon already answers at %s", path)
-	}
-	os.Remove(path) // stale
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	d := p.Daemon
+	path := d.socket(p.Name)
+	if err := d.privateDir(path); err != nil {
 		return err
+	}
+	unlock, err := lockFile(path + ".lock")
+	if err != nil {
+		return fmt.Errorf("a daemon already runs for %s: %w", path, err)
+	}
+	defer unlock()
+	// Holding the lock, anything at the path is a dead daemon's socket.
+	if info, err := os.Lstat(path); err == nil {
+		if info.Mode()&fs.ModeSocket == 0 {
+			return fmt.Errorf("%s exists and is not a socket", path)
+		}
+		if err := os.Remove(path); err != nil {
+			return err
+		}
 	}
 	listener, err := net.Listen("unix", path)
 	if err != nil {
@@ -115,53 +215,108 @@ func (p *Program) Serve(ctx context.Context) error {
 		return err
 	}
 
-	ctx, cancel := context.WithCancel(ctx)
+	parent := ctx
+	ctx, cancel := context.WithCancel(WithDaemon(ctx))
 	defer cancel()
-	errs := make(chan error, 1)
-	var wg sync.WaitGroup
-	if p.Daemon.Run != nil {
+	var (
+		wg       sync.WaitGroup
+		mu       sync.Mutex
+		stopErr  error
+		conns    = map[net.Conn]struct{}{}
+		shutdown bool
+	)
+	stopWith := func(err error) {
+		mu.Lock()
+		if stopErr == nil {
+			stopErr = err
+		}
+		mu.Unlock()
+		cancel()
+	}
+	if d.Run != nil {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if err := p.Daemon.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
-				errs <- err
-				cancel()
+			if err := d.Run(ctx); err != nil && ctx.Err() == nil {
+				stopWith(err)
 			}
 		}()
 	}
 	go func() {
 		<-ctx.Done()
 		listener.Close()
+		mu.Lock()
+		shutdown = true
+		for c := range conns {
+			c.Close()
+		}
+		mu.Unlock()
 	}()
+
+	backoff := 5 * time.Millisecond
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
+			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
+				break
+			}
+			if temporary(err) { // e.g. out of file descriptors
+				time.Sleep(backoff)
+				backoff = min(2*backoff, time.Second)
+				continue
+			}
+			stopWith(fmt.Errorf("accepting: %w", err))
 			break
 		}
+		backoff = 5 * time.Millisecond
+		mu.Lock()
+		if shutdown {
+			mu.Unlock()
+			conn.Close()
+			break
+		}
+		conns[conn] = struct{}{}
+		mu.Unlock()
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			p.answer(ctx, conn)
+			mu.Lock()
+			delete(conns, conn)
+			mu.Unlock()
 		}()
 	}
 	cancel()
 	wg.Wait()
-	os.Remove(path)
-	select {
-	case err := <-errs:
-		return err
-	default:
-		return ctx.Err()
+	mu.Lock()
+	defer mu.Unlock()
+	if stopErr != nil {
+		return stopErr
 	}
+	if parent.Err() != nil {
+		return parent.Err()
+	}
+	return errors.New("stopped unexpectedly")
+}
+
+func temporary(err error) bool {
+	return errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE) ||
+		errors.Is(err, syscall.ECONNABORTED) || errors.Is(err, syscall.EINTR) || errors.Is(err, syscall.ENOBUFS)
 }
 
 func (p *Program) answer(ctx context.Context, conn net.Conn) {
 	defer conn.Close()
-	var req request
-	if err := json.NewDecoder(bufio.NewReader(conn)).Decode(&req); err != nil {
+	if err := samePeer(conn); err != nil {
 		return
 	}
+	conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	var req request
+	if err := json.NewDecoder(bufio.NewReader(io.LimitReader(conn, maxRequest))).Decode(&req); err != nil {
+		return
+	}
+	conn.SetReadDeadline(time.Time{})
 	var stdout, stderr bytes.Buffer
 	code := p.run(ctx, req.Args, &stdout, &stderr, false)
+	conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 	json.NewEncoder(conn).Encode(response{Stdout: stdout.String(), Stderr: stderr.String(), Code: code})
 }

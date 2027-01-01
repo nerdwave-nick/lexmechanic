@@ -86,7 +86,12 @@ type Incantation struct {
 // may or may not have happened. Commands failing with it exit with status 3.
 var ErrUnconfirmed = errors.New("outcome unconfirmed")
 
-// Choice, Dynamic, Number and Free build the values of facets and omens.
+// ErrUsage marks an argument a handler rejects, such as an unknown alias.
+// Commands failing with it exit with status 2.
+var ErrUsage = errors.New("usage")
+
+// Choice is a value that must be one of choices. Choice, Dynamic, Number and
+// Free build the values of facets and omens.
 func Choice(choices ...string) nwcli.Value {
 	return nwcli.Value{Kind: nwcli.Choice, Choices: choices}
 }
@@ -141,9 +146,27 @@ func (p *Program) checkDeclaration() error {
 		case strings.HasPrefix(s.Name, "__"):
 			fail("machine-spirit %q: names beginning with __ are reserved", s.Name)
 		}
+		if s.Scan == nil && s.Enact == nil && len(s.Incantations) == 0 {
+			fail("machine-spirit %q has no Scan, Enact or incantations", s.Name)
+		}
 		for _, f := range s.Facets {
 			if f.Name == "" {
 				fail("machine-spirit %q: a facet needs a name", s.Name)
+			}
+		}
+		values := []nwcli.Value{s.Omen}
+		for _, f := range s.Facets {
+			values = append(values, f.Value)
+		}
+		for _, i := range s.Incantations {
+			values = append(values, i.Operands.Value)
+			for _, pos := range i.Operands.Positions {
+				values = append(values, pos.Value)
+			}
+		}
+		for _, v := range values {
+			if v.Kind == nwcli.Dynamic && p.Completers[v.Completer] == nil {
+				fail("machine-spirit %q: no completer named %q", s.Name, v.Completer)
 			}
 		}
 		for _, i := range s.Incantations {
