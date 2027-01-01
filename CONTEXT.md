@@ -38,7 +38,7 @@ brings it into. Its kind and choices come from the command tree.
 
 **Facet**:
 One of the operands that select which instance of a machine-spirit is meant,
-such as the row of a mute, or the cell and index of a parameter. A
+such as the row of a mute, or the cell and name of a parameter. A
 machine-spirit has as many facets as its scan has operands. Each combination
 of facets acts as its own machine-spirit.
 

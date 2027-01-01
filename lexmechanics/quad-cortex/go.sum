@@ -1,11 +1,11 @@
 github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=
 github.com/google/go-cmp v0.7.0/go.mod h1:pXiqmnSA92OHEEa9HXL2W4E7lf9JzCmGVUdgjX3N/iU=
-github.com/nerdwave-nick/go-quadcortex/coros4.2.0 v0.1.0 h1:fhRKKnV8Y9/Syz8gRUZHcbhJGkXBQzlT47t7YJMliH0=
-github.com/nerdwave-nick/go-quadcortex/coros4.2.0 v0.1.0/go.mod h1:EviTilwmzA0fcebXK44PvqAkP5qVbTmCsxdesZ5zaL4=
+github.com/nerdwave-nick/go-quadcortex/coros4.2.0 v0.2.0 h1:QffVRRQwWMetkbRemAALnPxIupXQJuXzpVvQ3EcULd8=
+github.com/nerdwave-nick/go-quadcortex/coros4.2.0 v0.2.0/go.mod h1:EviTilwmzA0fcebXK44PvqAkP5qVbTmCsxdesZ5zaL4=
 github.com/nerdwave-nick/nw-hidraw v0.1.0 h1:z0tqnuc/KA6lPfBkMbjBv+WhAk1kEErMPsH3Ogcym1I=
 github.com/nerdwave-nick/nw-hidraw v0.1.0/go.mod h1:bzYirVbPyH/wLmiwL2GdPMlj2T1Dyu9DnRbD4s0LG9A=
-github.com/nerdwave-nick/nwcli v0.3.0 h1:VmquKICvuzwXLRendSQ5HEkSjijBgarMWUsLrFSYZwY=
-github.com/nerdwave-nick/nwcli v0.3.0/go.mod h1:c7Pmu5Vv7Mo1hZ5NtrUfKU18j0QkNcmD8NYZk+1z2cY=
+github.com/nerdwave-nick/nwcli v0.4.0 h1:IL0jYT2eK6ycr2rC3Vl2J8OH+KPSn/PoZIlkUhf7DqQ=
+github.com/nerdwave-nick/nwcli v0.4.0/go.mod h1:c7Pmu5Vv7Mo1hZ5NtrUfKU18j0QkNcmD8NYZk+1z2cY=
 github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 h1:1EYB5IzjZawrrnELUi78f9fPu57HuXjmddZPjrls/28=
 github.com/santhosh-tekuri/jsonschema/v6 v6.0.3/go.mod h1:JXeL+ps8p7/KNMjDQk3TCwPpBy0wYklyWTfbkIzdIFU=
 golang.org/x/text v0.14.0 h1:ScX5w1eTa3QqT8oi6+ziP7dTV1S2+ALU0bI+0zXKWiQ=

@@ -22,6 +22,7 @@ type device interface {
 	NoiseGate(quadcortex.Row) bool
 	Block(quadcortex.Cell) (block, bool)
 	Blocks() []block
+	Catalogue(context.Context) (*quadcortex.Catalogue, error)
 
 	SetScene(context.Context, quadcortex.Scene) error
 	RecallPreset(context.Context, quadcortex.PresetRef) error

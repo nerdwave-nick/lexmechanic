@@ -13,7 +13,8 @@ quad-cortex preset next
 quad-cortex mute enact mic on           # "mic" from your config
 quad-cortex gate enact 2A off
 quad-cortex bypass enact 2B/8 on
-quad-cortex param enact 2B/8 1 0.75
+quad-cortex param enact 2A/4 threshold -63   # dB, as the unit shows it
+quad-cortex param enact 1A/3 mode HP         # a label of a selector
 quad-cortex dirty scan                  # → no
 quad-cortex connection enact paused     # release the unit for Cortex Control
 ```
@@ -27,7 +28,7 @@ quad-cortex connection enact paused     # release the unit for Cortex Control
 | `mute` | ROW | on, off (the row's output) | confirmed |
 | `gate` | ROW | on, off (the row input's noise gate) | confirmed |
 | `bypass` | CELL | on (bypassed), off (enabled) | confirmed |
-| `param` | CELL, INDEX 0–63 | 0–1 | from captures |
+| `param` | CELL, PARAMETER | its real value or label | confirmed |
 | `dirty` | | yes, no (read only) | confirmed |
 | `connection` | | active, paused (daemon only). While paused, nothing else can be read or set: in a servitor rite, make it an observance of what needs it, not a subject | confirmed |
 
@@ -42,12 +43,31 @@ Two things to know about `preset`:
   a second of a mute, gate, bypass or param command waits for that report, so
   it can't miss the change. An edit made on the unit itself in the instant
   before a recall can still go unnoticed.
-- What the unit does on `preset next` past the last preset of a setlist
-  hasn't been tried yet.
 
-"Confirmed" means the operation was run against a unit with go-quadcortex.
-"From captures" means it follows Cortex Control's captured traffic but
-hasn't been run against a unit yet. Inputs can't be muted directly on the
+### Parameters
+
+The unit describes its own blocks, so `param` uses their names and real values.
+Completion offers both: `quad-cortex param enact 2A/4 <TAB>` lists the
+block's parameters with their ranges, and the next `<TAB>` the ends of the range
+or the labels.
+
+- A parameter goes by its name in lower case with dashes, such as
+  `noise-reduction`, and with its sign spelled out, such as `oct-minus-1`. Where a block has several of one name, each gets its
+  number: `pan-17`, `pan-25`. A number alone works too, counting from 0.
+- A value is a plain number without its unit, as `scan` prints it: `-63`,
+  not `-63dB` or `-63.0`. That way, servitor recognises what it set. The unit takes
+  any value in the range; values turned to by hand are shown rounded.
+- A selector takes its label exactly as shown, such as `LP`.
+- A label that begins with a dash and a letter, such as `-Envelope`, needs `--`
+  before the operands: `param enact -- 1A/3 mode -Envelope`.
+- For about 50 parameters the unit doesn't tell the scale, such as the levels of
+  FX loops and the SOURCE of a sidechain. Those stay numbers from 0 to 1, and
+  completion says so.
+
+Until v0.2.2, `param` took an INDEX and a number from 0 to 1 for every parameter.
+Rites written then need the real value now.
+
+"Confirmed" means the operation was run against a unit with go-quadcortex. Inputs can't be muted directly on the
 Quad Cortex, so mute the row the input runs through.
 
 ## Installing

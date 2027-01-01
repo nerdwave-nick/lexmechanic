@@ -34,9 +34,11 @@ type fakeDevice struct {
 	gate       map[quadcortex.Row]bool
 	blocks     map[quadcortex.Cell]block
 	fail       error // returned by the next write
-	done       chan struct{}
-	err        error
-	closed     atomic.Bool
+	// noCatalogue is why the catalogue of blocks cannot be read.
+	noCatalogue error
+	done        chan struct{}
+	err         error
+	closed      atomic.Bool
 }
 
 func newFakeDevice() *fakeDevice {
@@ -263,9 +265,9 @@ func TestSpiritErrors(t *testing.T) {
 		{[]string{"mute", "scan", "guitar"}, 2, `ROW "guitar" is not a row`},
 		{[]string{"connection", "enact", "active"}, 0, ""},
 		{[]string{"bypass", "scan", "1A/1"}, 1, "no block at 1A/1"},
-		{[]string{"param", "scan", "2B/8", "9"}, 1, "has no parameter 9"},
+		{[]string{"param", "scan", "2B/8", "9"}, 2, `has no parameter "9"`},
 		{[]string{"scene", "enact", "Z"}, 2, "is not one of"},
-		{[]string{"param", "enact", "2B/8", "1", "2"}, 2, "out of range"},
+		{[]string{"param", "enact", "2B/8", "1", "2"}, 2, "takes a number from 0 to 1"},
 		{[]string{"connection", "enact", "paused"}, 1, "pausing needs the daemon"},
 		{[]string{"preset", "enact", "1.5"}, 2, "not a step of 1"},
 	} {
@@ -312,7 +314,7 @@ func TestABypassThatShowsAlreadyIsNotWritten(t *testing.T) {
 	if n := writes("bypass", "enact", "2B/8", "off"); n != 0 || c.last().Dirty() {
 		t.Errorf("a bypass already off: %d writes", n)
 	}
-	for _, args := range [][]string{{"bypass", "enact", "2B/8", "on"}, {"param", "enact", "2B/8", "1", "0.5"}, {"gate", "enact", "2A", "on"}} {
+	for _, args := range [][]string{{"bypass", "enact", "2B/8", "on"}, {"param", "enact", "2B/8", "1", "0.6"}, {"gate", "enact", "2A", "on"}} {
 		if n := writes(args...); n != 1 {
 			t.Errorf("%v: %d writes, want 1", args, n)
 		}
@@ -760,10 +762,6 @@ func TestReviewFixes(t *testing.T) {
 	}
 	if _, out, _ := invoke(t, r, cfg, "param", "scan", "2B/8", "1"); out != "0.1\n" {
 		t.Fatalf("param scan after 0.1 = %q", out)
-	}
-	// Whole numbers written as decimals are accepted.
-	if code, _, errOut := invoke(t, r, cfg, "param", "scan", "2B/8", "1.0"); code != 0 {
-		t.Fatalf("INDEX 1.0 = %d %q", code, errOut)
 	}
 	// Enacting the loaded preset changes nothing (no reload, no lost edits).
 	d := c.last()

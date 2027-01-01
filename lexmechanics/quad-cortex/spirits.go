@@ -231,39 +231,40 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 				},
 			},
 			{
-				Name: "param", Summary: "A block parameter, normalized to 0..1 (unconfirmed on hardware)",
-				Facets: []lexmechanic.Facet{cell, {Name: "INDEX", Value: lexmechanic.Number(nwcli.Between(0, 63).Every(1))}},
-				Omen:   lexmechanic.Number(nwcli.Between(0, 1)), OmenName: "VALUE", Sways: []string{"dirty"},
+				Name: "param", Summary: "A block parameter, in its real unit",
+				Facets: []lexmechanic.Facet{cell, {Name: "PARAMETER", Value: lexmechanic.Dynamic("params")}},
+				Omen:   lexmechanic.Dynamic("values"), OmenName: "VALUE", Sways: []string{"dirty"},
 				Scan: func(ctx context.Context, f []string) (string, error) {
-					c, index, err := cellIndex(cfg, f)
+					c, err := cfg.cell(f[0])
 					if err != nil {
 						return "", err
 					}
 					return read(ctx, func(d device) (string, error) {
-						b, ok := d.Block(c)
-						if !ok {
-							return "", fmt.Errorf("no block at %v", c)
+						b, p, err := parameter(ctx, d, c, f[1])
+						if err != nil {
+							return "", err
 						}
-						v, ok := b.Params[index]
-						if !ok {
-							return "", fmt.Errorf("the block at %v has no parameter %d", c, index)
-						}
-						// Parameters travel as float32: print the shortest
-						// decimal that reads back as the same float32, so
-						// `enact … 0.1` scans as 0.1.
-						return strconv.FormatFloat(v, 'f', -1, 32), nil
+						return shownValue(p, b.Params[p.Index])
 					})
 				},
 				Enact: func(ctx context.Context, f []string, omen string) error {
-					c, index, err := cellIndex(cfg, f)
+					c, err := cfg.cell(f[0])
 					if err != nil {
 						return err
 					}
-					v, err := strconv.ParseFloat(omen, 64)
-					if err != nil {
-						return err
-					}
-					return edit(ctx, func(d device) error { return d.SetParameter(ctx, c, index, v) })
+					return edit(ctx, func(d device) error {
+						_, p, err := parameter(ctx, d, c, f[1])
+						if err != nil {
+							return err
+						}
+						v, err := wireValue(p, omen)
+						if err != nil {
+							return err
+						}
+						// Written even when it seems to show that already: whether
+						// the unit tells of a knob turned on it isn't proven.
+						return d.SetParameter(ctx, c, p.Index, v)
+					})
 				},
 			},
 			{
@@ -293,8 +294,10 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 			},
 		},
 		Completers: map[string]nwcli.Completer{
-			"rows":  rowCompleter(r, cfg),
-			"cells": cellCompleter(r, cfg),
+			"rows":   rowCompleter(r, cfg),
+			"cells":  cellCompleter(r, cfg),
+			"params": paramCompleter(r, cfg),
+			"values": valueCompleter(r, cfg),
 		},
 	}
 }
@@ -304,18 +307,6 @@ func onOffText(on bool) string {
 		return "on"
 	}
 	return "off"
-}
-
-func cellIndex(cfg *config, f []string) (quadcortex.Cell, int, error) {
-	c, err := cfg.cell(f[0])
-	if err != nil {
-		return quadcortex.Cell{}, 0, err
-	}
-	index, err := integer("INDEX", f[1])
-	if err != nil {
-		return quadcortex.Cell{}, 0, err
-	}
-	return c, index, nil
 }
 
 // integer reads a whole number, also written as a decimal (3 or 3.0), as
@@ -350,7 +341,7 @@ func rowCompleter(r *rig, cfg *config) nwcli.Completer {
 }
 
 // cellCompleter offers the cell aliases and, when connected, the occupied
-// cells with their model. It never waits for the unit.
+// cells with the name of their block. It never waits for the unit.
 func cellCompleter(r *rig, cfg *config) nwcli.Completer {
 	return func(nwcli.Context) ([]nwcli.Candidate, nwcli.Directive) {
 		var out []nwcli.Candidate
@@ -359,7 +350,11 @@ func cellCompleter(r *rig, cfg *config) nwcli.Completer {
 		}
 		if d := r.current(); d != nil {
 			for _, b := range d.Blocks() {
-				out = append(out, nwcli.Candidate{Value: b.Cell.String(), Description: fmt.Sprintf("model %d", b.Model)})
+				name := fmt.Sprintf("model %d", b.Model)
+				if m, ok := modelOf(d, b); ok && m.Name != "" {
+					name = m.Name
+				}
+				out = append(out, nwcli.Candidate{Value: b.Cell.String(), Description: name})
 			}
 		}
 		return out, nwcli.NoFiles | nwcli.KeepOrder

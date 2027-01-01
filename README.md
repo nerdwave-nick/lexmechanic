@@ -15,7 +15,7 @@ Every lexmechanic speaks the same command shape:
 quad-cortex scene scan               # → H
 quad-cortex scene enact G            # returns once the change is confirmed
 quad-cortex mute enact 2B on         # a facet: the row
-quad-cortex param enact 2B/8 3 0.75  # two facets: cell and index
+quad-cortex param enact 2A/4 threshold -63  # two facets: cell and parameter
 quad-cortex preset next              # an incantation
 quad-cortex lex expound              # the lexicon, as JSON
 quad-cortex lex enlist               # tell servitor it exists

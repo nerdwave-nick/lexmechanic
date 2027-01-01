@@ -380,7 +380,7 @@
           },
           {
             "name": "param",
-            "summary": "A block parameter, normalized to 0..1",
+            "summary": "A block parameter, in its real unit",
             "path": [
               "param"
             ],
@@ -393,7 +393,7 @@
                   "scan"
                 ],
                 "operands": {
-                  "usage": "CELL INDEX",
+                  "usage": "CELL PARAMETER",
                   "max": 2,
                   "positions": [
                     {
@@ -404,14 +404,10 @@
                       }
                     },
                     {
-                      "name": "INDEX",
+                      "name": "PARAMETER",
                       "value": {
-                        "kind": "number",
-                        "range": {
-                          "min": 0,
-                          "max": 63,
-                          "step": 1
-                        }
+                        "kind": "dynamic",
+                        "completer": "params"
                       }
                     }
                   ]
@@ -425,7 +421,7 @@
                   "enact"
                 ],
                 "operands": {
-                  "usage": "CELL INDEX VALUE",
+                  "usage": "CELL PARAMETER VALUE",
                   "max": 3,
                   "positions": [
                     {
@@ -436,24 +432,17 @@
                       }
                     },
                     {
-                      "name": "INDEX",
+                      "name": "PARAMETER",
                       "value": {
-                        "kind": "number",
-                        "range": {
-                          "min": 0,
-                          "max": 63,
-                          "step": 1
-                        }
+                        "kind": "dynamic",
+                        "completer": "params"
                       }
                     },
                     {
                       "name": "VALUE",
                       "value": {
-                        "kind": "number",
-                        "range": {
-                          "min": 0,
-                          "max": 1
-                        }
+                        "kind": "dynamic",
+                        "completer": "values"
                       }
                     }
                   ]

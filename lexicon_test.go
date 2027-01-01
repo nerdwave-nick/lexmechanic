@@ -92,7 +92,7 @@ func TestExamplesFollowTheContract(t *testing.T) {
 	if err := e.Check(exampleEnlistment); err != nil {
 		t.Fatal(err)
 	}
-	if facets := l.Facets(*spirit(&l, "param")); len(facets) != 2 || facets[0].Name != "CELL" || facets[1].Name != "INDEX" {
+	if facets := l.Facets(*spirit(&l, "param")); len(facets) != 2 || facets[0].Name != "CELL" || facets[1].Name != "PARAMETER" {
 		t.Fatalf("param facets = %+v", facets)
 	}
 	if facets := l.Facets(*spirit(&l, "scene")); facets != nil {
@@ -111,7 +111,7 @@ var lexiconCases = map[string]struct {
 		s.Incantations = append(s.Incantations, []string{"preset", "scan"})
 	}, `incantation "preset scan" uses a reserved verb`},
 	"lex as machine-spirit": {func(l *Lexicon) { l.MachineSpirits = append(l.MachineSpirits, MachineSpirit{Path: []string{"lex"}}) }, `"lex" is reserved`},
-	"enact facets differ":   {func(l *Lexicon) { command(l, "param", "enact").Operands.Positions[1].Name = "IDX" }, "enact must take scan's facets [CELL INDEX]"},
+	"enact facets differ":   {func(l *Lexicon) { command(l, "param", "enact").Operands.Positions[1].Name = "IDX" }, "enact must take scan's facets [CELL PARAMETER]"},
 	"enact facet kind": {func(l *Lexicon) {
 		command(l, "param", "enact").Operands.Positions[1].Value = nwcli.ValueDescription{Kind: "free"}
 	}, "same kinds as scan's"},
