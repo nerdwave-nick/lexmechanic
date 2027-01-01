@@ -705,6 +705,34 @@ func TestConfig(t *testing.T) {
 	}
 }
 
+// A broken config names the line to mend, and every alias it takes away says so.
+func TestABrokenConfigIsTold(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	for body, want := range map[string]string{
+		"{\n  \"rows\": {\n    \"mic-1\": \"2A\"\n    \"mic-2\": \"2B\"\n  }\n}": ":4:5: invalid character",
+		"{\n  \"rows\": {\"mic\": 2}\n}":                                         ":2:",
+		"{":                                                                      ":1:",
+		"":                                                                       ":1:1: ",
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := loadConfig(path)
+		if err == nil || !strings.Contains(err.Error(), path+want) {
+			t.Errorf("%q: %v, want %q", body, err, want)
+			continue
+		}
+		cfg := &config{fault: err}
+		cfg.resolve()
+		for _, args := range [][]string{{"mute", "scan", "mic-1"}, {"bypass", "scan", "drive"}} {
+			code, _, errOut := invoke(t, testRig(&connector{}), cfg, args...)
+			if code != 2 || !strings.Contains(errOut, "the config is broken: "+path+want) {
+				t.Errorf("%q: exit %d, %s", args, code, errOut)
+			}
+		}
+	}
+}
+
 func TestResumeRetriesPromptly(t *testing.T) {
 	c := &connector{}
 	c.fail.Store(true)
