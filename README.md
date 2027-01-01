@@ -32,12 +32,38 @@ quad-cortex lex enlist               # tell servitor it exists
 - **servitor** can treat a machine-spirit as a rite's subject (`scan` is the
   auspex, `enact` the enact words) and an incantation as an incantation.
 
+## Writing a lexmechanic in Go
+
+Declare a `Program`: its machine-spirits with their facets, omen and
+handlers. `Main` builds the rest from that declaration:
+- the command line;
+- help and shell completion;
+- `lex expound`, `lex enlist`, `lex delist` and `lex completion`;
+- with a `Daemon`, `lex serve` and the forwarding of commands to it.
+
+```go
+p := &lexmechanic.Program{
+	Name: "rig", Title: "My rig", Version: "0.1.0",
+	Spirits: []*lexmechanic.Spirit{{
+		Name: "scene", Summary: "The active scene",
+		Omen: lexmechanic.Choice("A", "B", "C"), OmenName: "SCENE",
+		Scan:  func(ctx context.Context, _ []string) (string, error) { return rig.Scene(), nil },
+		Enact: func(ctx context.Context, _ []string, omen string) error { return rig.SetScene(ctx, omen) },
+	}},
+	Daemon: &lexmechanic.Daemon{Run: rig.KeepConnected},
+}
+os.Exit(p.Main(ctx, os.Args[1:]))
+```
+
+The SDK checks every argument before a handler runs: choices, numbers
+against their range and step, and the number of facets. A handler returns
+an error wrapping `ErrUnconfirmed` when it can't tell whether a change
+happened (exit status 3).
+
 ## Status
 
-Draft, format version 1. The Go package holds the contract's types and
-rules. The SDK will follow, together with the first lexmechanic, for the
-Neural DSP Quad Cortex: declare machine-spirits, and get the command line,
-help, completion, lexicon and enlistment from the declaration.
+Draft, format version 1. The first lexmechanic, for the Neural DSP Quad
+Cortex, lives in [lexmechanics/quad-cortex](lexmechanics/quad-cortex).
 
 ## Contents
 

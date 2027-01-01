@@ -43,6 +43,8 @@ its incantations:
 | `<lm> lex expound` | print the lexicon (Section 3) |
 | `<lm> lex enlist [--state DIR]` | enlist with servitor (Section 4) |
 | `<lm> lex delist [--state DIR]` | withdraw the enlistment |
+| `<lm> lex completion <shell>` | print the shell completion script, optional |
+| `<lm> lex serve` | run the lexmechanic's daemon, optional (Section 6.4) |
 | `<lm> __complete <word>…` | completion (Section 5) |
 
 For the Quad Cortex lexmechanic:
@@ -235,6 +237,15 @@ stderr.
 
 Enacting the omen a machine-spirit already shows succeeds and changes
 nothing.
+
+### 6.4 Daemon
+
+A lexmechanic that talks to slow hardware MAY keep a daemon, started with
+`lex serve`, that holds the connection. Its other commands then ask the
+daemon, in whatever way the lexmechanic chooses. The contract above still
+holds for every command: `lex expound` never needs the daemon, and exit
+statuses are the same. When no daemon runs, a command either performs the
+work itself or fails with a message saying how to start the daemon.
 
 ## 7. servitor (informative)
 
