@@ -27,7 +27,12 @@ const (
 // name) and returns its exit status. With a Daemon, commands other than help
 // and the lex namespace go to the running daemon.
 func (p *Program) Main(ctx context.Context, args []string) int {
-	return p.run(ctx, args, os.Stdout, os.Stderr, true)
+	return p.Run(ctx, args, os.Stdout, os.Stderr)
+}
+
+// Run is Main with its own output streams, e.g. for tests.
+func (p *Program) Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	return p.run(ctx, args, stdout, stderr, true)
 }
 
 // run executes one invocation. forward is false inside the daemon.
