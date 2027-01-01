@@ -51,6 +51,9 @@ type MachineSpirit struct {
 	// enactable one takes its omens from enact's last operand position.
 	Omens        *nwcli.ValueDescription `json:"omens,omitempty"`
 	Incantations [][]string              `json:"incantations,omitempty"`
+	// Sways names the machine-spirits whose omens may change when this one is
+	// enacted or one of its incantations is spoken. Never in a circle.
+	Sways []string `json:"sways,omitempty"`
 }
 
 // Check reports every way the lexicon breaks the contract, joined into one
@@ -79,7 +82,68 @@ func (l *Lexicon) Check() error {
 	for _, s := range l.MachineSpirits {
 		problems = append(problems, s.check(root)...)
 	}
+	problems = append(problems, l.checkSways()...)
 	return errors.Join(problems...)
+}
+
+// checkSways checks that machine-spirits sway known others, each named once,
+// and that none sways itself, directly or through others: then there is
+// always an order in which each is set after everything that sways it.
+func (l *Lexicon) checkSways() []error {
+	var problems []error
+	known := map[string]bool{}
+	for _, s := range l.MachineSpirits {
+		if len(s.Path) == 1 {
+			known[s.Path[0]] = true
+		}
+	}
+	for _, s := range l.MachineSpirits {
+		if len(s.Path) != 1 {
+			continue
+		}
+		name, seen := s.Path[0], map[string]bool{}
+		for _, other := range s.Sways {
+			switch {
+			case !known[other]:
+				problems = append(problems, fmt.Errorf("machine-spirit %q sways %q, which is no machine-spirit", name, other))
+			case seen[other]:
+				problems = append(problems, fmt.Errorf("machine-spirit %q sways %q twice", name, other))
+			}
+			seen[other] = true
+		}
+		if slices.Contains(l.Swayed(name), name) {
+			problems = append(problems, fmt.Errorf("machine-spirit %q sways itself, directly or through others", name))
+		}
+	}
+	return problems
+}
+
+// Swayed names every machine-spirit the one named sways, directly or
+// through others, in the order of the lexicon.
+func (l *Lexicon) Swayed(name string) []string {
+	reached := map[string]bool{}
+	var reach func(string)
+	reach = func(from string) {
+		for _, s := range l.MachineSpirits {
+			if len(s.Path) != 1 || s.Path[0] != from {
+				continue
+			}
+			for _, other := range s.Sways {
+				if !reached[other] {
+					reached[other] = true
+					reach(other)
+				}
+			}
+		}
+	}
+	reach(name)
+	var out []string
+	for _, s := range l.MachineSpirits {
+		if len(s.Path) == 1 && reached[s.Path[0]] {
+			out = append(out, s.Path[0])
+		}
+	}
+	return out
 }
 
 func (s MachineSpirit) check(root nwcli.CommandDescription) []error {

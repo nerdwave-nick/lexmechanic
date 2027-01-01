@@ -29,7 +29,7 @@ quad-cortex connection enact paused     # release the unit for Cortex Control
 | `bypass` | CELL | on (bypassed), off (enabled) | confirmed |
 | `param` | CELL, INDEX 0–63 | 0–1 | from captures |
 | `dirty` | | yes, no (read only) | confirmed |
-| `connection` | | active, paused (daemon only) | confirmed |
+| `connection` | | active, paused (daemon only). While paused, nothing else can be read or set: in a servitor rite, make it an observance of what needs it, not a subject | confirmed |
 
 Two things to know about `preset`:
 - Recalling a preset discards unsaved changes to the live one, exactly as on

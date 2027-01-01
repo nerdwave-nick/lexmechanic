@@ -137,6 +137,10 @@ var lexiconCases = map[string]struct {
 		f := &command(l, "preset", "enact").Flags[0]
 		f.Switch, f.Value = false, &nwcli.ValueDescription{Kind: "free"}
 	}, "must be a switch"},
+	"sways a stranger":  {func(l *Lexicon) { spirit(l, "mute").Sways = []string{"ghost"} }, `sways "ghost", which is no machine-spirit`},
+	"sways twice":       {func(l *Lexicon) { spirit(l, "mute").Sways = []string{"dirty", "dirty"} }, `sways "dirty" twice`},
+	"sways itself":      {func(l *Lexicon) { spirit(l, "mute").Sways = []string{"mute"} }, `"mute" sways itself`},
+	"sways in a circle": {func(l *Lexicon) { spirit(l, "mute").Sways = []string{"preset"} }, `"scene" sways itself, directly or through others`},
 	"scan with consent": {func(l *Lexicon) {
 		c := command(l, "scene", "scan")
 		c.Flags = append(c.Flags, nwcli.FlagDescription{Name: "consent", Switch: true})

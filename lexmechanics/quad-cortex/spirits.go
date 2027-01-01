@@ -46,10 +46,20 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 		})
 		return out, err
 	}
-	// edit is with for a change to the live preset.
+	// change is with for a command that changes something. Only one is under
+	// way at a time, so that what one decides by what the unit shows still
+	// holds when it writes: a preset being recalled may bring other omens.
+	change := func(ctx context.Context, fn func(device) error) error {
+		release, err := r.turn(ctx)
+		if err != nil {
+			return err
+		}
+		defer release()
+		return with(ctx, fn)
+	}
+	// edit is change for the live preset.
 	edit := func(ctx context.Context, fn func(device) error) error {
-		return with(ctx, func(d device) error {
-			r.edited() // also now: another command may recall before fn returns
+		return change(ctx, func(d device) error {
 			defer r.edited()
 			return fn(d)
 		})
@@ -58,7 +68,7 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 	// one. Recalling discards unsaved changes, so it asks for consent first
 	// when there are any.
 	recall := func(ctx context.Context, target func(now int) (int, error)) error {
-		return with(ctx, func(d device) error {
+		return change(ctx, func(d device) error {
 			p := d.Preset()
 			if p.Setlist == "" {
 				return errors.New("the loaded preset's setlist is unknown")
@@ -113,7 +123,8 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 		Spirits: []*lexmechanic.Spirit{
 			{
 				Name: "scene", Summary: "The active scene of the loaded preset",
-				Omen: lexmechanic.Choice("A", "B", "C", "D", "E", "F", "G", "H"), OmenName: "SCENE",
+				Sways: []string{"mute", "gate", "bypass", "param", "dirty"}, // kept per scene, or may be
+				Omen:  lexmechanic.Choice("A", "B", "C", "D", "E", "F", "G", "H"), OmenName: "SCENE",
 				Scan: func(ctx context.Context, _ []string) (string, error) {
 					return read(ctx, func(d device) (string, error) { return d.Scene().String(), nil })
 				},
@@ -122,12 +133,13 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 					if err != nil {
 						return err
 					}
-					return with(ctx, func(d device) error { return d.SetScene(ctx, s) })
+					return change(ctx, func(d device) error { return d.SetScene(ctx, s) })
 				},
 			},
 			{
 				Name: "preset", Summary: "The loaded preset's position in its setlist (from 0)",
-				Omen: lexmechanic.Number(nwcli.AtLeast(0).Every(1)), OmenName: "POSITION",
+				Sways: []string{"scene", "mute", "gate", "bypass", "param", "dirty"},
+				Omen:  lexmechanic.Number(nwcli.AtLeast(0).Every(1)), OmenName: "POSITION",
 				Scan: func(ctx context.Context, _ []string) (string, error) {
 					return read(ctx, func(d device) (string, error) {
 						p := d.Preset()
@@ -152,7 +164,7 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 			},
 			{
 				Name: "mute", Summary: "A row's output mute (inputs can't be muted directly; mute the row they run through)",
-				Facets: []lexmechanic.Facet{row}, Omen: onOff, OmenName: "STATE",
+				Facets: []lexmechanic.Facet{row}, Omen: onOff, OmenName: "STATE", Sways: []string{"dirty"},
 				Scan: func(ctx context.Context, f []string) (string, error) {
 					rw, err := cfg.row(f[0])
 					if err != nil {
@@ -170,7 +182,7 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 			},
 			{
 				Name: "gate", Summary: "A row input's noise gate",
-				Facets: []lexmechanic.Facet{row}, Omen: onOff, OmenName: "STATE",
+				Facets: []lexmechanic.Facet{row}, Omen: onOff, OmenName: "STATE", Sways: []string{"dirty"},
 				Scan: func(ctx context.Context, f []string) (string, error) {
 					rw, err := cfg.row(f[0])
 					if err != nil {
@@ -188,7 +200,7 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 			},
 			{
 				Name: "bypass", Summary: "Whether a block is bypassed (on) or enabled (off)",
-				Facets: []lexmechanic.Facet{cell}, Omen: onOff, OmenName: "STATE",
+				Facets: []lexmechanic.Facet{cell}, Omen: onOff, OmenName: "STATE", Sways: []string{"dirty"},
 				Scan: func(ctx context.Context, f []string) (string, error) {
 					c, err := cfg.cell(f[0])
 					if err != nil {
@@ -207,13 +219,21 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 					if err != nil {
 						return err
 					}
-					return edit(ctx, func(d device) error { return d.SetBypass(ctx, c, omen == "on") })
+					return edit(ctx, func(d device) error {
+						// The unit answers no bypass that changes nothing, and the
+						// write would be waited for in vain. It tells of every
+						// bypass changed on the unit itself, so what it shows is so.
+						if b, ok := d.Block(c); ok && b.Bypassed == (omen == "on") {
+							return nil
+						}
+						return d.SetBypass(ctx, c, omen == "on")
+					})
 				},
 			},
 			{
 				Name: "param", Summary: "A block parameter, normalized to 0..1 (unconfirmed on hardware)",
 				Facets: []lexmechanic.Facet{cell, {Name: "INDEX", Value: lexmechanic.Number(nwcli.Between(0, 63).Every(1))}},
-				Omen:   lexmechanic.Number(nwcli.Between(0, 1)), OmenName: "VALUE",
+				Omen:   lexmechanic.Number(nwcli.Between(0, 1)), OmenName: "VALUE", Sways: []string{"dirty"},
 				Scan: func(ctx context.Context, f []string) (string, error) {
 					c, index, err := cellIndex(cfg, f)
 					if err != nil {

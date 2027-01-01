@@ -633,6 +633,13 @@
         "enact": [
           "scene",
           "enact"
+        ],
+        "sways": [
+          "mute",
+          "gate",
+          "bypass",
+          "param",
+          "dirty"
         ]
       },
       {
@@ -656,6 +663,14 @@
             "preset",
             "previous"
           ]
+        ],
+        "sways": [
+          "scene",
+          "mute",
+          "gate",
+          "bypass",
+          "param",
+          "dirty"
         ]
       },
       {
@@ -669,6 +684,9 @@
         "enact": [
           "mute",
           "enact"
+        ],
+        "sways": [
+          "dirty"
         ]
       },
       {
@@ -682,6 +700,9 @@
         "enact": [
           "gate",
           "enact"
+        ],
+        "sways": [
+          "dirty"
         ]
       },
       {
@@ -695,6 +716,9 @@
         "enact": [
           "bypass",
           "enact"
+        ],
+        "sways": [
+          "dirty"
         ]
       },
       {
@@ -708,6 +732,9 @@
         "enact": [
           "param",
           "enact"
+        ],
+        "sways": [
+          "dirty"
         ]
       },
       {

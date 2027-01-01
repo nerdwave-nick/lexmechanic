@@ -66,6 +66,11 @@ type Spirit struct {
 	// Foresees says that Enact changes nothing while Foreseeing. Only then
 	// does enact offer --foresee.
 	Foresees bool
+	// Sways names the machine-spirits whose omens may change when this one is
+	// enacted or one of its incantations is spoken, such as the mutes a
+	// preset brings along. Callers set this one first and those after it.
+	// Machine-spirits must not sway each other in a circle.
+	Sways []string
 
 	Incantations []*Incantation
 }
@@ -132,10 +137,23 @@ func (p *Program) build() (*nwcli.Command, error) {
 		root.Commands = append(root.Commands, s.command())
 	}
 	root.Commands = append(root.Commands, p.lexCommand())
+	if err := errors.Join(p.sways().checkSways()...); err != nil {
+		return nil, fmt.Errorf("lexmechanic %s: %w", p.Name, err)
+	}
 	if err := root.Validate(); err != nil {
 		return nil, fmt.Errorf("lexmechanic %s: %w", p.Name, err)
 	}
 	return root, nil
+}
+
+// sways is the part of the lexicon that tells which machine-spirits sway
+// which.
+func (p *Program) sways() *Lexicon {
+	l := &Lexicon{}
+	for _, s := range p.Spirits {
+		l.MachineSpirits = append(l.MachineSpirits, MachineSpirit{Path: []string{s.Name}, Sways: s.Sways})
+	}
+	return l
 }
 
 func (p *Program) checkDeclaration() error {
@@ -271,7 +289,7 @@ func (p *Program) Lexicon() (Lexicon, error) {
 	}
 	l := Lexicon{Format: Format, Name: p.Name, Title: p.Title, Version: p.Version, CLI: root.Describe()}
 	for _, s := range p.Spirits {
-		m := MachineSpirit{Path: []string{s.Name}}
+		m := MachineSpirit{Path: []string{s.Name}, Sways: s.Sways}
 		if s.Scan != nil {
 			m.Scan = []string{s.Name, VerbScan}
 		}

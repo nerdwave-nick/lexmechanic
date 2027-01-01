@@ -92,6 +92,15 @@
               ]
             }
           }
+        },
+        "sways": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The names of the machine-spirits whose omens may change when this one is enacted or one of its incantations is spoken."
         }
       }
     },

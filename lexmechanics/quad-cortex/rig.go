@@ -67,6 +67,7 @@ type rig struct {
 	changed       chan struct{}      // closed and replaced on every change
 	cancelConnect context.CancelFunc // the daemon's attempt in progress, if any
 	connecting    chan struct{}      // closed when that attempt has ended
+	acting        chan struct{}      // holds one token while a command changes something
 	editedAt      time.Time          // when a command last edited the preset
 	releasing     chan struct{}      // non-nil while a pause releases the unit; then closed
 }
@@ -75,7 +76,7 @@ func newRig(connect func(context.Context) (device, error), logf func(string, ...
 	return &rig{
 		connect: connect, logf: logf,
 		connectWait: 10 * time.Second, minBackoff: time.Second, maxBackoff: 30 * time.Second, minSession: 10 * time.Second, settle: time.Second,
-		changed: make(chan struct{}),
+		changed: make(chan struct{}), acting: make(chan struct{}, 1),
 	}
 }
 
@@ -262,7 +263,18 @@ func (r *rig) device(ctx context.Context) (device, error) {
 	}
 }
 
-// edited notes that a command edits the live preset right now.
+// turn waits until no other command changes the unit, and keeps others
+// waiting until release is called.
+func (r *rig) turn(ctx context.Context) (release func(), err error) {
+	select {
+	case r.acting <- struct{}{}:
+		return func() { <-r.acting }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// edited notes that a command edited the live preset just now.
 func (r *rig) edited() {
 	r.mu.Lock()
 	r.editedAt = time.Now()

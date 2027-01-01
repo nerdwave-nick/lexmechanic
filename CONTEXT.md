@@ -50,6 +50,11 @@ facets).
 The subcommand that brings a machine-spirit into an omen (for the given
 facets) and returns once the change is confirmed.
 
+**Sway**:
+A machine-spirit sways another when setting it may change the omen the other
+shows, as a preset brings its own mutes. The lexicon declares it; cogitators
+set what sways before what is swayed.
+
 **Incantation**:
 A subcommand of a machine-spirit that does something without being read or
 set, such as recalling the next preset.

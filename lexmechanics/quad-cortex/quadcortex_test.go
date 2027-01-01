@@ -23,6 +23,11 @@ type fakeDevice struct {
 	scene  quadcortex.Scene
 	preset quadcortex.PresetRef
 	dirty  bool
+	writes int
+	// recalling holds a recall until it is closed; brings is what the preset
+	// recalled brings along.
+	recalling chan struct{}
+	brings    func()
 	// dirtyAfter delays the unsaved-changes flag after a write, as the unit does.
 	dirtyAfter time.Duration
 	muted      map[quadcortex.Row]bool
@@ -75,6 +80,7 @@ func (f *fakeDevice) write(fn func()) error {
 		f.fail = nil
 		return err
 	}
+	f.writes++
 	fn()
 	if f.dirtyAfter > 0 {
 		time.AfterFunc(f.dirtyAfter, func() { defer f.lock()(); f.dirty = true })
@@ -89,7 +95,15 @@ func (f *fakeDevice) SetScene(_ context.Context, s quadcortex.Scene) error {
 }
 
 func (f *fakeDevice) RecallPreset(_ context.Context, p quadcortex.PresetRef) error {
-	err := f.write(func() { f.preset = p })
+	if f.recalling != nil {
+		<-f.recalling
+	}
+	err := f.write(func() {
+		f.preset = p
+		if f.brings != nil {
+			f.brings()
+		}
+	})
 	if err == nil { // the loaded preset replaces any unsaved changes
 		defer f.lock()()
 		f.dirty = false
@@ -276,6 +290,70 @@ func TestSpiritErrors(t *testing.T) {
 	r2 := testRig(c)
 	if code, _, errOut := invoke(t, r2, cfg, "scene", "scan"); code != 1 || !strings.Contains(errOut, "no Quad Cortex found") {
 		t.Errorf("no unit: %d %q", code, errOut)
+	}
+}
+
+// A bypass the unit shows already is not written: it would not answer. What
+// the unit may change without telling is always written.
+func TestABypassThatShowsAlreadyIsNotWritten(t *testing.T) {
+	c := &connector{}
+	r, cfg := testRig(c), testConfig(t)
+	writes := func(args ...string) int {
+		t.Helper()
+		before := 0
+		if d := c.last(); d != nil {
+			before = d.writes
+		}
+		if code, _, errOut := invoke(t, r, cfg, args...); code != 0 {
+			t.Fatalf("%v = %d %q", args, code, errOut)
+		}
+		return c.last().writes - before
+	}
+	if n := writes("bypass", "enact", "2B/8", "off"); n != 0 || c.last().Dirty() {
+		t.Errorf("a bypass already off: %d writes", n)
+	}
+	for _, args := range [][]string{{"bypass", "enact", "2B/8", "on"}, {"param", "enact", "2B/8", "1", "0.5"}, {"gate", "enact", "2A", "on"}} {
+		if n := writes(args...); n != 1 {
+			t.Errorf("%v: %d writes, want 1", args, n)
+		}
+	}
+}
+
+// A command spoken while a preset is being recalled decides by what that
+// preset brings, not by what stood before.
+func TestACommandWaitsForTheRecallUnderWay(t *testing.T) {
+	c := &connector{}
+	r, cfg := testRig(c), testConfig(t)
+	invoke(t, r, cfg, "bypass", "enact", "2B/8", "on")
+	d := c.last()
+	d.recalling = make(chan struct{})
+	d.brings = func() {
+		b := d.blocks[quadcortex.Cell{Row: quadcortex.Row2B, Column: 7}]
+		b.Bypassed = false
+		d.blocks[b.Cell] = b
+	}
+	recalled := make(chan int, 1)
+	go func() {
+		code, _, _ := invoke(t, r, cfg, "preset", "next", "--consent")
+		recalled <- code
+	}()
+	waitFor(t, "the recall", func() bool { return len(r.acting) == 1 })
+	set := make(chan int, 1)
+	go func() {
+		code, _, _ := invoke(t, r, cfg, "bypass", "enact", "2B/8", "on")
+		set <- code
+	}()
+	select {
+	case <-set:
+		t.Error("the bypass was told done while the recall was under way")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(d.recalling)
+	if a, b := <-recalled, <-set; a != 0 || b != 0 {
+		t.Fatalf("recall %d, bypass %d", a, b)
+	}
+	if b, _ := d.Block(quadcortex.Cell{Row: quadcortex.Row2B, Column: 7}); !b.Bypassed {
+		t.Error("the block is not bypassed after both")
 	}
 }
 
