@@ -24,6 +24,8 @@ func scan(context.Context, []string) (string, error) { return "", nil }
 func enact(context.Context, []string, string) error  { return nil }
 func incant(context.Context, []string) error         { return nil }
 
+func candidates(nwcli.Context) ([]nwcli.Candidate, nwcli.Directive) { return nil, nwcli.NoFiles }
+
 func main() {
 	out := flag.String("o", "examples", "output directory")
 	flag.Parse()
@@ -33,8 +35,9 @@ func main() {
 	onOff := lexmechanic.Choice("on", "off")
 	p := &lexmechanic.Program{
 		Name: "quad-cortex", Title: "Quad Cortex", Version: "0.1.0",
-		Summary: "Control a Neural DSP Quad Cortex over USB",
-		Daemon:  &lexmechanic.Daemon{},
+		Summary:    "Control a Neural DSP Quad Cortex over USB",
+		Daemon:     &lexmechanic.Daemon{},
+		Completers: map[string]nwcli.Completer{"rows": candidates, "cells": candidates},
 		Spirits: []*lexmechanic.Spirit{
 			{Name: "scene", Summary: "The active scene of the loaded preset",
 				Omen: lexmechanic.Choice("A", "B", "C", "D", "E", "F", "G", "H"), OmenName: "SCENE", Scan: scan, Enact: enact},

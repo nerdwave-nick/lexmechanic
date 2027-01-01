@@ -321,6 +321,9 @@ func TestRigReconnectsPausesAndResumes(t *testing.T) {
 
 	first.unplug(errors.New("unplugged"))
 	waitFor(t, "a reconnect", func() bool { return c.attempts.Load() == 2 && r.current() != nil })
+	if !first.closed.Load() {
+		t.Fatal("a session that ended by itself must be closed: it holds the unit's lock")
+	}
 	if r.current() == device(first) {
 		t.Fatal("still holding the unplugged session")
 	}
@@ -527,5 +530,37 @@ func TestShortSessionsBackOff(t *testing.T) {
 	// 20+40+80+160 ms fit into 300 ms: about five attempts, not hundreds.
 	if n := attempts.Load(); n < 2 || n > 7 {
 		t.Fatalf("attempts in 300ms = %d, want a backing-off handful", n)
+	}
+}
+
+// A pause racing with a connect that succeeds must never return while a
+// session is open, however the two interleave.
+func TestPauseNeverLeavesASessionOpen(t *testing.T) {
+	for range 300 {
+		c := &connector{}
+		r := testRig(c)
+		daemon := lexmechanic.WithDaemon(context.Background())
+		ctx, cancel := context.WithCancel(daemon)
+		done := make(chan struct{})
+		go func() { r.Run(ctx); close(done) }()
+		var wg sync.WaitGroup
+		for range 2 { // the second pause must wait for the release as well
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if err := r.setPaused(daemon, true); err != nil {
+					t.Error(err)
+				}
+				if d := c.last(); d != nil && !d.closed.Load() {
+					t.Error("setPaused returned with a session open")
+				}
+			}()
+		}
+		wg.Wait()
+		cancel()
+		<-done
+		if t.Failed() {
+			return
+		}
 	}
 }

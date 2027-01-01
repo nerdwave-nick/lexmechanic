@@ -29,7 +29,7 @@ quad-cortex connection enact paused     # release the unit for Cortex Control
 | `bypass` | CELL | on (bypassed), off (enabled) | confirmed |
 | `param` | CELL, INDEX 0–63 | 0–1 | from captures |
 | `dirty` | | yes, no (read only) | confirmed |
-| `connection` | | active, paused (daemon only) | |
+| `connection` | | active, paused (daemon only) | confirmed |
 
 Two things to know about `preset`:
 - Recalling a preset discards unsaved changes to the live one, exactly as on
@@ -78,7 +78,9 @@ systemctl --user daemon-reload && systemctl --user enable --now quad-cortex
 ```
 
 The daemon listens on `$XDG_RUNTIME_DIR/quad-cortex.sock`, which only your
-user can open.
+user can open. Commands must see the same `XDG_RUNTIME_DIR` to find it. Where
+it isn't set, as in a cron job or some SSH sessions, they don't find the
+daemon, try the unit directly and fail because the daemon holds it.
 
 Every quad-cortex process takes an advisory lock on the unit's hidraw node
 for as long as it holds a session. A direct command therefore never talks to

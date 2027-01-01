@@ -73,7 +73,9 @@ type Facet struct {
 }
 
 // Incantation is a command of a machine-spirit that does something without
-// being read or set.
+// being read or set. Operands' values are checked before Run, but not their
+// number beyond Max: Run must check that the operands it needs were given,
+// and return an error wrapping ErrUsage if not.
 type Incantation struct {
 	Name        string
 	Summary     string

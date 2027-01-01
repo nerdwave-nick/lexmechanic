@@ -63,6 +63,7 @@ type rig struct {
 	changed       chan struct{}      // closed and replaced on every change
 	cancelConnect context.CancelFunc // the daemon's attempt in progress, if any
 	connecting    chan struct{}      // closed when that attempt has ended
+	releasing     chan struct{}      // non-nil while a pause releases the unit; then closed
 }
 
 func newRig(connect func(context.Context) (device, error), logf func(string, ...any)) *rig {
@@ -111,39 +112,20 @@ func (r *rig) Run(ctx context.Context) error {
 			continue
 		}
 		if dev == nil {
-			d, err := r.attempt(ctx)
+			err := r.attempt(ctx)
 			switch {
 			case ctx.Err() != nil:
-				if d != nil {
-					d.Close()
-				}
 				return ctx.Err()
-			case err != nil:
-				r.mu.Lock()
-				paused := r.paused
-				if !paused {
-					r.lastErr = err
-				}
-				r.mu.Unlock()
-				if !paused {
-					r.logf("connecting: %v (retrying in %v)", err, backoff)
-				}
-				if err := wait(changed); err != nil {
-					return err
-				}
+			case err == nil:
+				r.logf("connected")
 				continue
+			case !errors.Is(err, errPaused):
+				r.logf("connecting: %v (retrying in %v)", err, backoff)
 			}
-			r.mu.Lock()
-			if r.paused { // paused while connecting
-				r.mu.Unlock()
-				d.Close()
-				continue
+			if err := wait(changed); err != nil {
+				return err
 			}
-			r.dev, r.lastErr = d, nil
-			r.notify()
-			r.mu.Unlock()
-			r.logf("connected")
-			dev = d
+			continue
 		}
 
 		since := time.Now()
@@ -154,10 +136,14 @@ func (r *rig) Run(ctx context.Context) error {
 			continue
 		case <-dev.Done():
 		}
+		// Close even a session that ended by itself: it still holds the lock
+		// on the unit, which would make the next attempt fail.
+		cause := dev.Err()
+		dev.Close()
 		r.mu.Lock()
 		ours := r.dev == dev // false when a pause closed it
 		if ours {
-			r.dev, r.lastErr = nil, dev.Err()
+			r.dev, r.lastErr = nil, cause
 			r.notify()
 		}
 		changed = r.changed
@@ -165,7 +151,7 @@ func (r *rig) Run(ctx context.Context) error {
 		if !ours {
 			continue
 		}
-		r.logf("disconnected: %v", dev.Err())
+		r.logf("disconnected: %v", cause)
 		if time.Since(since) >= r.minSession {
 			backoff = r.minBackoff
 			continue
@@ -176,32 +162,43 @@ func (r *rig) Run(ctx context.Context) error {
 	}
 }
 
-// attempt connects once, in a way a pause can cancel.
-func (r *rig) attempt(ctx context.Context) (device, error) {
+// attempt connects once, in a way a pause can cancel, and installs the
+// session. A pause sees either the attempt, which then closes its session
+// before it ends, or the installed session; never a gap between the two.
+func (r *rig) attempt(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	done := make(chan struct{})
+	defer close(done)
 	r.mu.Lock()
+	if r.paused { // since Run last looked
+		r.mu.Unlock()
+		return errPaused
+	}
 	r.cancelConnect, r.connecting = cancel, done
 	r.mu.Unlock()
-	defer func() {
-		r.mu.Lock()
-		r.cancelConnect, r.connecting = nil, nil
-		r.mu.Unlock()
-		cancel()
-		close(done)
-	}()
+
 	d, err := r.connect(ctx)
-	if err != nil {
-		return nil, err
-	}
+
 	r.mu.Lock()
+	r.cancelConnect, r.connecting = nil, nil
 	paused := r.paused
-	r.mu.Unlock()
-	if paused { // release the unit before a waiting pause returns
-		d.Close()
-		return nil, errPaused
+	if err == nil && !paused {
+		r.dev, r.lastErr = d, nil
+		r.notify()
 	}
-	return d, nil
+	if err != nil && !paused {
+		r.lastErr = err
+	}
+	r.mu.Unlock()
+	switch {
+	case err == nil && paused:
+		d.Close()
+		return errPaused
+	case paused:
+		return errPaused
+	}
+	return err
 }
 
 // device returns the connected unit. In the daemon it waits up to
@@ -259,6 +256,16 @@ func (r *rig) current() device {
 // can keep a connection paused.
 func (r *rig) setPaused(ctx context.Context, paused bool) error {
 	r.mu.Lock()
+	for r.releasing != nil { // let a pause in progress finish first
+		releasing := r.releasing
+		r.mu.Unlock()
+		select {
+		case <-releasing:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		r.mu.Lock()
+	}
 	if r.paused == paused {
 		r.mu.Unlock()
 		return nil
@@ -268,31 +275,39 @@ func (r *rig) setPaused(ctx context.Context, paused bool) error {
 		return errors.New("pausing needs the daemon ('quad-cortex lex serve')")
 	}
 	r.paused = paused
-	dev := r.dev
-	cancelConnect, connecting := r.cancelConnect, r.connecting
-	if paused {
-		r.dev = nil
-	}
 	r.notify()
-	r.mu.Unlock()
-
 	if !paused {
+		r.mu.Unlock()
 		r.logf("resumed")
 		return nil
 	}
-	if dev != nil {
-		dev.Close()
-	}
-	if cancelConnect != nil { // stop a handshake in progress and wait for it
-		cancelConnect()
-		select {
-		case <-connecting:
-		case <-ctx.Done():
-			return ctx.Err()
+	dev, cancelConnect, connecting := r.dev, r.cancelConnect, r.connecting
+	r.dev = nil
+	released := make(chan struct{})
+	r.releasing = released
+	r.mu.Unlock()
+
+	// Release in the background, so it completes even if this caller leaves.
+	go func() {
+		if dev != nil {
+			dev.Close()
 		}
+		if cancelConnect != nil { // stop a handshake in progress
+			cancelConnect()
+			<-connecting
+		}
+		r.logf("paused: the unit is released")
+		r.mu.Lock()
+		r.releasing = nil
+		r.mu.Unlock()
+		close(released)
+	}()
+	select {
+	case <-released:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
-	r.logf("paused: the unit is released")
-	return nil
 }
 
 func (r *rig) isPaused() bool {

@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"sync"
 	"syscall"
@@ -28,7 +29,13 @@ import (
 type Daemon struct {
 	// Socket is the socket's path. Default: $XDG_RUNTIME_DIR/<name>.sock,
 	// or daemon.sock in a private <temp dir>/<name>-<uid> directory without
-	// XDG_RUNTIME_DIR.
+	// XDG_RUNTIME_DIR. The default therefore depends on the environment: a
+	// cron job or a bare SSH session may look elsewhere than the daemon.
+	//
+	// A socket set here, or the temporary one, must be in a directory (not a
+	// symlink) that this user owns and that is closed to everyone else
+	// (mode 0700); it is created if missing. Peer credentials are only
+	// checked on Linux; elsewhere the directory is the protection.
 	Socket string
 	// Direct runs the handlers in the invoking process when no daemon is
 	// running, instead of failing. It never applies when a daemon exists but
@@ -135,11 +142,17 @@ func (d *Daemon) forward(ctx context.Context, name string, args []string, stdout
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
 			return 0, absent
 		}
+		if completion {
+			return 0, absent // never disturb typing: complete locally
+		}
 		fmt.Fprintf(stderr, "%s: can't reach the daemon at %s: %v\n", name, path, err)
 		return ExitFailed, failed
 	}
 	defer conn.Close()
 	if err := samePeer(conn); err != nil {
+		if completion {
+			return 0, absent
+		}
 		fmt.Fprintf(stderr, "%s: refusing the daemon at %s: %v\n", name, path, err)
 		return ExitFailed, failed
 	}
@@ -287,6 +300,7 @@ func (p *Program) Serve(ctx context.Context) error {
 		}()
 	}
 	cancel()
+	listener.Close() // unlinks the socket before the lock is released
 	wg.Wait()
 	mu.Lock()
 	defer mu.Unlock()
@@ -316,7 +330,28 @@ func (p *Program) answer(ctx context.Context, conn net.Conn) {
 	}
 	conn.SetReadDeadline(time.Time{})
 	var stdout, stderr bytes.Buffer
-	code := p.run(ctx, req.Args, &stdout, &stderr, false)
+	code := p.runGuarded(ctx, req.Args, &stdout, &stderr)
 	conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 	json.NewEncoder(conn).Encode(response{Stdout: stdout.String(), Stderr: stderr.String(), Code: code})
+}
+
+// runGuarded runs a command and turns a handler's panic into a failure of
+// that command alone, so the daemon keeps serving the others.
+func (p *Program) runGuarded(ctx context.Context, args []string, stdout, stderr io.Writer) (code int) {
+	defer func() {
+		r := recover()
+		if r == nil {
+			return
+		}
+		fmt.Fprintf(os.Stderr, "%s: panic in %q: %v\n%s", p.Name, args, r, debug.Stack())
+		fmt.Fprintf(stderr, "%s: internal error: %v (see the daemon's log)\n", p.Name, r)
+		code = ExitUnconfirmed // a change may have happened before the panic
+		if root, err := p.Command(); err == nil {
+			path := root.Route(args).Path
+			if len(path) < 2 || path[1] == VerbScan {
+				code = ExitFailed
+			}
+		}
+	}()
+	return p.run(ctx, args, stdout, stderr, false)
 }

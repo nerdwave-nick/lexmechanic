@@ -572,3 +572,48 @@ func TestForwardingFailuresAndDirect(t *testing.T) {
 		t.Errorf("hung daemon, completion = %d %q after %v", code, out, time.Since(start))
 	}
 }
+
+func TestCompletionSurvivesAnUnreachableDaemon(t *testing.T) {
+	socket := privateSocket(t)
+	l, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	if err := os.Chmod(socket, 0); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := net.Dial("unix", socket); err == nil {
+		c.Close()
+		t.Skip("permissions don't apply to this user")
+	}
+	p := testProgram(newUnit())
+	p.Daemon = &Daemon{Socket: socket}
+	if code, out, errOut := invoke(p, "__complete", "mute", "scan", ""); code != ExitOK || !strings.HasPrefix(out, "1A\n2B\n") || errOut != "" {
+		t.Fatalf("completion = %d %q %q", code, out, errOut)
+	}
+	if code, _, errOut := invoke(p, "scene", "scan"); code != ExitFailed || !strings.Contains(errOut, "can't reach the daemon") {
+		t.Fatalf("scan = %d %q", code, errOut)
+	}
+}
+
+func TestHandlerPanicOnlyFailsItsCommand(t *testing.T) {
+	socket := privateSocket(t)
+	p := testProgram(newUnit())
+	p.Spirits[3].Scan = func(context.Context, []string) (string, error) { panic("scan bug") }
+	p.Spirits[4].Incantations[0].Run = func(context.Context, []string) error { panic("incantation bug") }
+	p.Daemon = &Daemon{Socket: socket}
+	stop := startDaemon(t, p)
+	defer stop()
+	client := testProgram(newUnit())
+	client.Daemon = &Daemon{Socket: socket}
+	if code, _, errOut := invoke(client, "dirty", "scan"); code != ExitFailed || !strings.Contains(errOut, "scan bug") {
+		t.Errorf("panicking scan = %d %q, want 1", code, errOut)
+	}
+	if code, _, _ := invoke(client, "preset", "next"); code != ExitUnconfirmed {
+		t.Errorf("panicking incantation = %d, want 3", code)
+	}
+	if code, out, _ := invoke(client, "scene", "scan"); code != ExitOK || out != "A\n" {
+		t.Errorf("the daemon must keep serving: %d %q", code, out)
+	}
+}
