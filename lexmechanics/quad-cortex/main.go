@@ -29,7 +29,7 @@ func run(ctx context.Context, args []string) int {
 		// Keep help and the lex namespace usable; without aliases, commands
 		// that use one fail with a usage error.
 		fmt.Fprintf(os.Stderr, "quad-cortex: ignoring the config: %v\n", err)
-		cfg = &config{}
+		cfg = &config{fault: err}
 		cfg.resolve()
 	}
 	journald := os.Getenv("JOURNAL_STREAM") != "" // journald adds its own timestamps

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +23,7 @@ type config struct {
 
 	rows  map[string]quadcortex.Row
 	cells map[string]quadcortex.Cell
+	fault error // why the file is ignored; its aliases are unknown then
 }
 
 // configPath returns $QUAD_CORTEX_CONFIG, else
@@ -49,12 +51,41 @@ func loadConfig(path string) (*config, error) {
 		return nil, err
 	}
 	if err := json.Unmarshal(data, c); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("%s%s: %w", path, position(data, err), err)
 	}
 	if err := c.resolve(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return c, nil
+}
+
+// position is where in data the JSON error err lies, as ":line:column"; ""
+// when it does not tell.
+func position(data []byte, err error) string {
+	var syntax *json.SyntaxError
+	var kind *json.UnmarshalTypeError
+	var at int64
+	switch {
+	case errors.As(err, &syntax):
+		at = syntax.Offset
+	case errors.As(err, &kind):
+		at = kind.Offset
+	default:
+		return ""
+	}
+	before := data[:min(max(at-1, 0), int64(len(data)))] // at counts the offending byte
+	line := bytes.Count(before, []byte("\n")) + 1
+	return fmt.Sprintf(":%d:%d", line, len(before)-bytes.LastIndexByte(before, '\n'))
+}
+
+// unknown is the error for a word that is neither what it should be nor an
+// alias. When the config is ignored, that is the likely reason.
+func (c *config) unknown(format string, args ...any) error {
+	msg := fmt.Sprintf(format, args...)
+	if c.fault != nil {
+		msg += fmt.Sprintf("; your aliases are ignored, because the config is broken: %v", c.fault)
+	}
+	return usageError(msg)
 }
 
 func (c *config) resolve() error {
@@ -89,7 +120,7 @@ func (c *config) row(s string) (quadcortex.Row, error) {
 	}
 	r, err := quadcortex.ParseRow(s)
 	if err != nil {
-		return 0, usageError(fmt.Sprintf("ROW %q is not a row (1A, 1B, 2A, 2B) or an alias", s))
+		return 0, c.unknown("ROW %q is not a row (1A, 1B, 2A, 2B) or an alias", s)
 	}
 	return r, nil
 }
@@ -101,7 +132,7 @@ func (c *config) cell(s string) (quadcortex.Cell, error) {
 	}
 	cell, err := quadcortex.ParseCell(s)
 	if err != nil {
-		return quadcortex.Cell{}, usageError(fmt.Sprintf("CELL %q is not a cell (like 2B/8) or an alias", s))
+		return quadcortex.Cell{}, c.unknown("CELL %q is not a cell (like 2B/8) or an alias", s)
 	}
 	return cell, nil
 }
