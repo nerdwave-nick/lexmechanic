@@ -1,59 +1,58 @@
 # lexmechanic
 
-The words below are the vocabulary of lexmechanic. [SPEC.md](SPEC.md) uses
-them with these meanings.
+The words below are the vocabulary of lexmechanic. Where servitor already
+has a word, it means the same here (servitor's CONTEXT.md is the
+authority). [SPEC.md](SPEC.md) uses them with these meanings.
 
-## Programs
+## The programs
 
-**Helper**:
-A program that controls one thing, such as a device, a service or a mode of
-the machine, and follows the lexmechanic contract. Each helper is its own
-program with its own command-line interface, and may keep a daemon of its
-own.
+**Lexmechanic**:
+A program that holds dominion over one thing (a device, a service, a mode of
+the machine), speaks the lexmechanic command shape and can recite its
+lexicon. It is its own program and may keep a daemon of its own.
 
-**Consumer**:
-A program that reads helpers' documents and runs their commands: servitor,
-logis, a shell's completion.
+**Cogitator**:
+A program that reads lexicons and speaks lexmechanics' commands: servitor
+and its cogitator, logis, a shell's completion.
 
-**Document**:
-The JSON object a helper prints for `__lexmechanic`: its name, its command
-tree (as an nwcli description) and which of its commands are domains, state
-verbs and actions.
+**Lexicon**:
+The JSON account a lexmechanic gives of itself when asked to `lex expound`:
+its name, its command tree (an nwcli description) and which of its commands
+are machine-spirits, scans, enactments and incantations.
 
-## What a helper offers
+**Enlistment**:
+The file `lex enlist` writes into servitor's state, in `lexmechanics/`: the
+executable's path, hash and size, and the lexicon, so cogitators can find
+the lexmechanic and tell whether what they know of it is stale.
 
-**Domain**:
-One area a helper controls, such as a scene, a mute or a preset. A
-top-level command of the helper.
+## What a lexmechanic knows
 
-**State**:
-The current value of a domain, read with the `get` verb and, when it can be
-changed, set with the `set` verb. A state whose possible values are listed
-is what servitor calls a set of aspects.
+**Machine-spirit**:
+One thing a lexmechanic reads and sets: a scene, a mute, a preset. A
+top-level command of the lexmechanic. As in servitor, it is read by its
+scan and set by enacting an omen. One without a scan cannot be read.
 
-**Keyed state**:
-A state with one value per key, such as a mute per row. Its verbs take the
-key as their first operand.
+**Omen**:
+What a machine-spirit shows: the words its scan prints, and what `enact`
+brings it into. Its kind and choices come from the command tree.
 
-**Key**:
-The operand that selects one value of a keyed state.
+**Facet**:
+One of the operands that select which instance of a machine-spirit is meant,
+such as the row of a mute, or the cell and index of a parameter. A
+machine-spirit has as many facets as its scan has operands. Each combination
+of facets acts as its own machine-spirit.
 
-**Value**:
-What a state is or becomes. Its kind and choices come from the operand that
-carries it in the command tree.
+**Scan**:
+The subcommand that prints the omen a machine-spirit shows (for the given
+facets).
 
-**Action**:
-A command of a domain that does something without being a state, such as
-recalling the next preset.
+**Enact**:
+The subcommand that brings a machine-spirit into an omen (for the given
+facets) and returns once the change is confirmed.
 
-**Verb**:
-`get` or `set`: the reserved subcommands through which a state is read and
-changed.
+**Incantation**:
+A subcommand of a machine-spirit that does something without being read or
+set, such as recalling the next preset.
 
-**Watch**:
-The optional stream of state changes a helper prints for `watch`.
-
-**Origin**:
-Who caused a change, reported by `watch`: the controlled thing itself
-(`unit`), this helper on a consumer's request (`consumer`), or something
-else (`other`).
+**Stale**:
+An enlistment whose executable is gone or has changed since it enlisted.

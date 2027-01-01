@@ -1,48 +1,38 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/nerdwave-nick/lexmechanic/main/schema/lexmechanic.schema.json",
-  "title": "lexmechanic document",
-  "description": "What a lexmechanic helper prints for `__lexmechanic` (SPEC.md, Section 3). Readers must ignore fields they don't know.",
+  "$id": "https://raw.githubusercontent.com/nerdwave-nick/lexmechanic/main/schema/lexicon.schema.json",
+  "title": "lexmechanic lexicon",
+  "description": "What a lexmechanic prints for `lex expound` (SPEC.md, Section 3). Readers must ignore keys they don't know.",
   "type": "object",
   "required": [
     "lexmechanic",
-    "helper",
+    "name",
     "cli",
-    "domains"
+    "machine-spirits"
   ],
   "properties": {
     "lexmechanic": {
       "const": 1,
       "description": "Format version."
     },
-    "helper": {
-      "type": "object",
-      "required": [
-        "name"
-      ],
-      "properties": {
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "description": "The program's command name."
-        },
-        "title": {
-          "type": "string",
-          "description": "A human name."
-        },
-        "version": {
-          "type": "string",
-          "description": "The helper's own version."
-        }
-      }
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The lexmechanic's command name."
+    },
+    "title": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string"
     },
     "cli": {
       "$ref": "#/$defs/nwcliDescription"
     },
-    "domains": {
+    "machine-spirits": {
       "type": "array",
       "items": {
-        "$ref": "#/$defs/domain"
+        "$ref": "#/$defs/machineSpirit"
       }
     }
   },
@@ -54,9 +44,9 @@
         "type": "string",
         "minLength": 1
       },
-      "description": "A command's position below the helper: the words typed after its name."
+      "description": "A command's position below the lexmechanic: the words typed after its name."
     },
-    "domain": {
+    "machineSpirit": {
       "type": "object",
       "required": [
         "path"
@@ -69,34 +59,24 @@
             "prefixItems": [
               {
                 "enum": [
-                  "get",
-                  "set",
-                  "watch"
+                  "lex"
                 ]
               }
             ]
           },
-          "description": "The domain's top-level command."
+          "description": "The machine-spirit's top-level command; never `lex`."
         },
-        "state": {
-          "type": "object",
-          "required": [
-            "get"
-          ],
-          "properties": {
-            "get": {
-              "$ref": "#/$defs/path"
-            },
-            "set": {
-              "$ref": "#/$defs/path"
-            },
-            "keyed": {
-              "type": "boolean",
-              "default": false
-            }
-          }
+        "scan": {
+          "$ref": "#/$defs/path"
         },
-        "actions": {
+        "enact": {
+          "$ref": "#/$defs/path"
+        },
+        "omens": {
+          "$ref": "#/$defs/value",
+          "description": "Omens of a machine-spirit without enact."
+        },
+        "incantations": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/path",
@@ -105,9 +85,8 @@
                 true,
                 {
                   "enum": [
-                    "get",
-                    "set",
-                    "watch"
+                    "scan",
+                    "enact"
                   ]
                 }
               ]
@@ -117,7 +96,7 @@
       }
     },
     "nwcliDescription": {
-      "description": "An nwcli machine-readable description, format 1 (github.com/nerdwave-nick/nwcli).",
+      "description": "An nwcli machine-readable description, format 1 (github.com/nerdwave-nick/nwcli, v0.3.0 or later).",
       "type": "object",
       "required": [
         "nwcli",
@@ -191,7 +170,7 @@
         },
         "value": {
           "$ref": "#/$defs/value",
-          "description": "Operands without a position of their own; omitted when every allowed operand has a position."
+          "description": "Operands without a position; omitted when every allowed operand has one."
         },
         "positions": {
           "type": "array",
@@ -233,8 +212,7 @@
         },
         "short": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 4
+          "minLength": 1
         },
         "usage": {
           "type": "string"
@@ -277,7 +255,8 @@
             "path",
             "dir",
             "choice",
-            "dynamic"
+            "dynamic",
+            "number"
           ]
         },
         "choices": {
@@ -289,6 +268,22 @@
         "completer": {
           "type": "string",
           "minLength": 1
+        },
+        "range": {
+          "type": "object",
+          "minProperties": 1,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            },
+            "step": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          }
         }
       },
       "allOf": [

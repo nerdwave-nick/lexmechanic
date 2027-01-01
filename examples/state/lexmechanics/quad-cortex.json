@@ -1,0 +1,643 @@
+{
+  "lexmechanic": 1,
+  "enlisted": "2027-01-01T12:00:00Z",
+  "binary": {
+    "path": "/usr/bin/quad-cortex",
+    "sha256": "f401fc3ba33b996c7478b5b9a67f412970f7ebb87ab1a9a8ea4c7c027b50a5b2",
+    "size": 9279994
+  },
+  "lexicon": {
+    "lexmechanic": 1,
+    "name": "quad-cortex",
+    "title": "Quad Cortex",
+    "version": "0.1.0",
+    "cli": {
+      "nwcli": 1,
+      "command": {
+        "name": "quad-cortex",
+        "summary": "Control a Neural DSP Quad Cortex over USB",
+        "commands": [
+          {
+            "name": "scene",
+            "summary": "The active scene of the loaded preset",
+            "path": [
+              "scene"
+            ],
+            "commands": [
+              {
+                "name": "scan",
+                "summary": "Print the current omen",
+                "path": [
+                  "scene",
+                  "scan"
+                ]
+              },
+              {
+                "name": "enact",
+                "summary": "Bring it into an omen; returns once confirmed",
+                "path": [
+                  "scene",
+                  "enact"
+                ],
+                "operands": {
+                  "usage": "SCENE",
+                  "max": 1,
+                  "positions": [
+                    {
+                      "name": "SCENE",
+                      "value": {
+                        "kind": "choice",
+                        "choices": [
+                          "A",
+                          "B",
+                          "C",
+                          "D",
+                          "E",
+                          "F",
+                          "G",
+                          "H"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "name": "preset",
+            "summary": "The loaded preset",
+            "path": [
+              "preset"
+            ],
+            "commands": [
+              {
+                "name": "scan",
+                "summary": "Print the current omen",
+                "path": [
+                  "preset",
+                  "scan"
+                ]
+              },
+              {
+                "name": "enact",
+                "summary": "Bring it into an omen; returns once confirmed",
+                "path": [
+                  "preset",
+                  "enact"
+                ],
+                "operands": {
+                  "usage": "PRESET",
+                  "max": 1,
+                  "positions": [
+                    {
+                      "name": "PRESET",
+                      "value": {
+                        "kind": "dynamic",
+                        "completer": "presets"
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "next",
+                "summary": "Recall the next preset in the setlist",
+                "path": [
+                  "preset",
+                  "next"
+                ]
+              },
+              {
+                "name": "previous",
+                "summary": "Recall the previous preset in the setlist",
+                "path": [
+                  "preset",
+                  "previous"
+                ]
+              }
+            ]
+          },
+          {
+            "name": "mute",
+            "summary": "A row's output mute; inputs can't be muted directly",
+            "path": [
+              "mute"
+            ],
+            "commands": [
+              {
+                "name": "scan",
+                "summary": "Print the current omen",
+                "path": [
+                  "mute",
+                  "scan"
+                ],
+                "operands": {
+                  "usage": "ROW",
+                  "max": 1,
+                  "positions": [
+                    {
+                      "name": "ROW",
+                      "value": {
+                        "kind": "choice",
+                        "choices": [
+                          "1A",
+                          "1B",
+                          "2A",
+                          "2B"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "enact",
+                "summary": "Bring it into an omen; returns once confirmed",
+                "path": [
+                  "mute",
+                  "enact"
+                ],
+                "operands": {
+                  "usage": "ROW STATE",
+                  "max": 2,
+                  "positions": [
+                    {
+                      "name": "ROW",
+                      "value": {
+                        "kind": "choice",
+                        "choices": [
+                          "1A",
+                          "1B",
+                          "2A",
+                          "2B"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "STATE",
+                      "value": {
+                        "kind": "choice",
+                        "choices": [
+                          "on",
+                          "off"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "name": "gate",
+            "summary": "A row input's noise gate",
+            "path": [
+              "gate"
+            ],
+            "commands": [
+              {
+                "name": "scan",
+                "summary": "Print the current omen",
+                "path": [
+                  "gate",
+                  "scan"
+                ],
+                "operands": {
+                  "usage": "ROW",
+                  "max": 1,
+                  "positions": [
+                    {
+                      "name": "ROW",
+                      "value": {
+                        "kind": "choice",
+                        "choices": [
+                          "1A",
+                          "1B",
+                          "2A",
+                          "2B"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "enact",
+                "summary": "Bring it into an omen; returns once confirmed",
+                "path": [
+                  "gate",
+                  "enact"
+                ],
+                "operands": {
+                  "usage": "ROW STATE",
+                  "max": 2,
+                  "positions": [
+                    {
+                      "name": "ROW",
+                      "value": {
+                        "kind": "choice",
+                        "choices": [
+                          "1A",
+                          "1B",
+                          "2A",
+                          "2B"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "STATE",
+                      "value": {
+                        "kind": "choice",
+                        "choices": [
+                          "on",
+                          "off"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "name": "bypass",
+            "summary": "Whether a block is bypassed",
+            "path": [
+              "bypass"
+            ],
+            "commands": [
+              {
+                "name": "scan",
+                "summary": "Print the current omen",
+                "path": [
+                  "bypass",
+                  "scan"
+                ],
+                "operands": {
+                  "usage": "CELL",
+                  "max": 1,
+                  "positions": [
+                    {
+                      "name": "CELL",
+                      "value": {
+                        "kind": "dynamic",
+                        "completer": "cells"
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "enact",
+                "summary": "Bring it into an omen; returns once confirmed",
+                "path": [
+                  "bypass",
+                  "enact"
+                ],
+                "operands": {
+                  "usage": "CELL STATE",
+                  "max": 2,
+                  "positions": [
+                    {
+                      "name": "CELL",
+                      "value": {
+                        "kind": "dynamic",
+                        "completer": "cells"
+                      }
+                    },
+                    {
+                      "name": "STATE",
+                      "value": {
+                        "kind": "choice",
+                        "choices": [
+                          "on",
+                          "off"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "name": "param",
+            "summary": "A block parameter, normalized to 0..1",
+            "path": [
+              "param"
+            ],
+            "commands": [
+              {
+                "name": "scan",
+                "summary": "Print the current omen",
+                "path": [
+                  "param",
+                  "scan"
+                ],
+                "operands": {
+                  "usage": "CELL INDEX",
+                  "max": 2,
+                  "positions": [
+                    {
+                      "name": "CELL",
+                      "value": {
+                        "kind": "dynamic",
+                        "completer": "cells"
+                      }
+                    },
+                    {
+                      "name": "INDEX",
+                      "value": {
+                        "kind": "number",
+                        "range": {
+                          "min": 0,
+                          "max": 63,
+                          "step": 1
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "enact",
+                "summary": "Bring it into an omen; returns once confirmed",
+                "path": [
+                  "param",
+                  "enact"
+                ],
+                "operands": {
+                  "usage": "CELL INDEX VALUE",
+                  "max": 3,
+                  "positions": [
+                    {
+                      "name": "CELL",
+                      "value": {
+                        "kind": "dynamic",
+                        "completer": "cells"
+                      }
+                    },
+                    {
+                      "name": "INDEX",
+                      "value": {
+                        "kind": "number",
+                        "range": {
+                          "min": 0,
+                          "max": 63,
+                          "step": 1
+                        }
+                      }
+                    },
+                    {
+                      "name": "VALUE",
+                      "value": {
+                        "kind": "number",
+                        "range": {
+                          "min": 0,
+                          "max": 1
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "name": "dirty",
+            "summary": "Whether the live preset has unsaved changes",
+            "path": [
+              "dirty"
+            ],
+            "commands": [
+              {
+                "name": "scan",
+                "summary": "Print yes or no",
+                "path": [
+                  "dirty",
+                  "scan"
+                ]
+              }
+            ]
+          },
+          {
+            "name": "connection",
+            "summary": "The USB connection; paused releases the unit for Cortex Control",
+            "path": [
+              "connection"
+            ],
+            "commands": [
+              {
+                "name": "scan",
+                "summary": "Print the current omen",
+                "path": [
+                  "connection",
+                  "scan"
+                ]
+              },
+              {
+                "name": "enact",
+                "summary": "Bring it into an omen; returns once confirmed",
+                "path": [
+                  "connection",
+                  "enact"
+                ],
+                "operands": {
+                  "usage": "STATE",
+                  "max": 1,
+                  "positions": [
+                    {
+                      "name": "STATE",
+                      "value": {
+                        "kind": "choice",
+                        "choices": [
+                          "active",
+                          "paused"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "name": "lex",
+            "summary": "The lexmechanic contract",
+            "path": [
+              "lex"
+            ],
+            "commands": [
+              {
+                "name": "expound",
+                "summary": "Print the lexicon as JSON",
+                "path": [
+                  "lex",
+                  "expound"
+                ]
+              },
+              {
+                "name": "enlist",
+                "summary": "Enlist with servitor",
+                "path": [
+                  "lex",
+                  "enlist"
+                ],
+                "flags": [
+                  {
+                    "name": "state",
+                    "usage": "servitor's state DIR",
+                    "placeholder": "DIR",
+                    "value": {
+                      "kind": "dir"
+                    },
+                    "repeat": "once"
+                  }
+                ]
+              },
+              {
+                "name": "delist",
+                "summary": "Withdraw the enlistment",
+                "path": [
+                  "lex",
+                  "delist"
+                ],
+                "flags": [
+                  {
+                    "name": "state",
+                    "usage": "servitor's state DIR",
+                    "placeholder": "DIR",
+                    "value": {
+                      "kind": "dir"
+                    },
+                    "repeat": "once"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "machine-spirits": [
+      {
+        "path": [
+          "scene"
+        ],
+        "scan": [
+          "scene",
+          "scan"
+        ],
+        "enact": [
+          "scene",
+          "enact"
+        ]
+      },
+      {
+        "path": [
+          "preset"
+        ],
+        "scan": [
+          "preset",
+          "scan"
+        ],
+        "enact": [
+          "preset",
+          "enact"
+        ],
+        "incantations": [
+          [
+            "preset",
+            "next"
+          ],
+          [
+            "preset",
+            "previous"
+          ]
+        ]
+      },
+      {
+        "path": [
+          "mute"
+        ],
+        "scan": [
+          "mute",
+          "scan"
+        ],
+        "enact": [
+          "mute",
+          "enact"
+        ]
+      },
+      {
+        "path": [
+          "gate"
+        ],
+        "scan": [
+          "gate",
+          "scan"
+        ],
+        "enact": [
+          "gate",
+          "enact"
+        ]
+      },
+      {
+        "path": [
+          "bypass"
+        ],
+        "scan": [
+          "bypass",
+          "scan"
+        ],
+        "enact": [
+          "bypass",
+          "enact"
+        ]
+      },
+      {
+        "path": [
+          "param"
+        ],
+        "scan": [
+          "param",
+          "scan"
+        ],
+        "enact": [
+          "param",
+          "enact"
+        ]
+      },
+      {
+        "path": [
+          "dirty"
+        ],
+        "scan": [
+          "dirty",
+          "scan"
+        ],
+        "omens": {
+          "kind": "choice",
+          "choices": [
+            "yes",
+            "no"
+          ]
+        }
+      },
+      {
+        "path": [
+          "connection"
+        ],
+        "scan": [
+          "connection",
+          "scan"
+        ],
+        "enact": [
+          "connection",
+          "enact"
+        ]
+      }
+    ]
+  }
+}

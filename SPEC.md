@@ -2,212 +2,260 @@
 
 Status: draft, format version 1
 
-lexmechanic is a small contract between **helpers** (programs that control
-something: a device, a service, a mode of the machine) and **consumers**
-(programs that present or automate them, such as servitor's cogitator, logis
-and shell completion). A helper describes what it can do in a JSON
-**document** and follows a uniform command-line shape. A consumer reads the
-document to offer help, completion and choices, and runs the helper's
-commands to read and change state.
+A **lexmechanic** is a program that holds dominion over one thing: a
+device, a service, a mode of the machine. It speaks a fixed command shape
+and can recite its **lexicon**: a JSON account of its **machine-spirits**,
+the **omens** they show and the **incantations** it knows. **Cogitators**
+read lexicons and speak a lexmechanic's commands. servitor and its
+cogitator, logis and shell completion are cogitators.
 
-Helpers are separate programs. They don't link against consumers, they live
-in any repository and they can be written in any language. Every term used
-here is defined in [CONTEXT.md](CONTEXT.md), and the reasons for the main
-decisions are in [docs/adr](docs/adr).
+A lexmechanic is its own program, in any repository and any language. It
+isn't a plugin; a cogitator only runs its commands. The vocabulary is
+servitor's wherever servitor already has the word ([CONTEXT.md](CONTEXT.md)).
+The reasons behind the main decisions are in [docs/adr](docs/adr).
 
 ## 1. Conformance
 
 **MUST**, **SHOULD** and **MAY** have their usual meanings.
 
-A **conforming helper**:
-- prints its document when run as `<helper> __lexmechanic` (Section 3);
-- follows the command shape of Section 2 for every domain its document
-  declares;
-- answers `<helper> __complete …` with nwcli's completion protocol for the
-  dynamic values its document names (Section 4);
-- keeps the command contract of Section 5.
+A conforming lexmechanic:
+- speaks the command shape of Section 2 for every machine-spirit its
+  lexicon names;
+- expounds its lexicon (Section 3) and can enlist and delist itself
+  (Section 4);
+- answers `__complete` with nwcli's completion protocol (Section 5);
+- keeps the command contract of Section 6.
 
-A helper MAY offer further commands. They appear in its document's command
-tree, and consumers show them as plain commands without state semantics.
+A lexmechanic MAY know further commands. They appear in its command tree,
+and cogitators show them as plain commands.
 
 ## 2. Command shape
 
-A helper's commands are grouped into **domains**. A domain is a top-level
-command. Its subcommands are its state's verbs and its actions:
+A lexmechanic's top-level commands are its **machine-spirits** and the
+`lex` namespace. A machine-spirit's subcommands are `scan`, `enact` and
+its incantations:
 
 | Command | Meaning |
 |---|---|
-| `<helper> <domain> get` | print the domain's current state |
-| `<helper> <domain> set <value>` | change the state; returns once confirmed |
-| `<helper> <domain> get <key>` | print a keyed state's current value for one key |
-| `<helper> <domain> set <key> <value>` | change a keyed state for one key |
-| `<helper> <domain> <action> [operands…]` | perform an action |
-| `<helper> watch` | stream state changes (optional, Section 5.4) |
-| `<helper> __lexmechanic` | print the document |
-| `<helper> __complete <words…>` | completion (nwcli protocol) |
+| `<lm> <spirit> scan [<facet>…]` | print the omen the machine-spirit shows |
+| `<lm> <spirit> enact [<facet>…] <omen>` | bring it into an omen; returns once confirmed |
+| `<lm> <spirit> <incantation> [<operand>…]` | speak an incantation |
+| `<lm> lex expound` | print the lexicon (Section 3) |
+| `<lm> lex enlist [--state DIR]` | enlist with servitor (Section 4) |
+| `<lm> lex delist [--state DIR]` | withdraw the enlistment |
+| `<lm> __complete <word>…` | completion (Section 5) |
 
-Examples, for a helper named `quad-cortex`:
+For the Quad Cortex lexmechanic:
 
 ```sh
-quad-cortex scene get            # → H
-quad-cortex scene set G
-quad-cortex mute get mic         # → off
-quad-cortex mute set mic on
-quad-cortex preset next          # an action
+quad-cortex scene scan                  # → H
+quad-cortex scene enact G
+quad-cortex mute scan 2B                # → off       one facet: the row
+quad-cortex mute enact 2B on
+quad-cortex param scan 2B/8 3           # → 0.5       two facets: cell, index
+quad-cortex param enact 2B/8 3 0.75
+quad-cortex preset next                 # an incantation
+quad-cortex lex enlist
 ```
 
-**Reserved names.** `get`, `set` and `watch` MUST NOT be used as action
-names, `watch` MUST NOT be a domain, and no command name MAY begin with `__`
-except the two above. A helper MUST refuse to start if its own declaration
-breaks these rules, so ambiguity is rejected when the helper is built rather
-than guessed at run time.
+**Facets.** A machine-spirit can show one omen, or one per combination of
+facets: a mute per row, a parameter per cell and index. The lexmechanic
+decides how many facets each machine-spirit has:
+- `scan` takes exactly the facets, as typed operand positions;
+- `enact` takes the same positions, followed by the omen.
 
-**Explicit verbs.** States are always read with `get` and changed with
-`set`. A bare `<helper> <domain>` is not a read. It MAY print the domain's
-help.
+Every combination of facets acts as its own machine-spirit (for servitor,
+`quad-cortex/param/2B/8/3`).
 
-## 3. The document
+**Reserved names.** `lex` is never a machine-spirit. `scan` and `enact` are
+never incantations. No command begins with `__` except `__complete`. A
+lexmechanic MUST refuse to start if its own command tree breaks these
+rules, so a name means one thing and is never guessed at run time.
 
-`<helper> __lexmechanic` prints one JSON object on stdout and exits 0. It
-MUST NOT contact the device, a daemon or the network, and SHOULD return
-within 50 ms, because consumers call it during interactive completion. It
-MUST be the same for every call by the same build with the same
-configuration, so consumers may cache it until the helper's executable or
-configuration changes.
+**Explicit verbs.** A machine-spirit is read only with `scan` and changed
+only with `enact`. A bare `<lm> <spirit>` MAY print its help.
+
+A machine-spirit without `scan` cannot be read, as in servitor. One without
+`enact` can only be read.
+
+## 3. The lexicon
+
+`<lm> lex expound` prints the lexicon as one JSON object on stdout and exits
+0. It MUST NOT touch the device, a daemon or the network, and SHOULD finish
+within 50 ms: cogitators ask for it while completing. It MUST be the same
+for every call by the same binary with the same configuration.
 
 ```json
 {
   "lexmechanic": 1,
-  "helper": {
-    "name": "quad-cortex",
-    "title": "Quad Cortex",
-    "version": "0.1.0"
-  },
-  "cli": { "nwcli": 1, "command": { "name": "quad-cortex", "summary": "…", "commands": [ … ] } },
-  "domains": [
-    { "path": ["scene"],  "state": { "get": ["scene", "get"], "set": ["scene", "set"] } },
-    { "path": ["mute"],   "state": { "get": ["mute", "get"],  "set": ["mute", "set"], "keyed": true } },
-    { "path": ["preset"], "state": { "get": ["preset", "get"], "set": ["preset", "set"] },
-      "actions": [ ["preset", "next"], ["preset", "previous"] ] }
+  "name": "quad-cortex",
+  "title": "Quad Cortex",
+  "version": "0.1.0",
+  "cli": { "nwcli": 1, "command": { "name": "quad-cortex", "commands": [ … ] } },
+  "machine-spirits": [
+    { "path": ["scene"],  "scan": ["scene", "scan"],  "enact": ["scene", "enact"] },
+    { "path": ["preset"], "scan": ["preset", "scan"], "enact": ["preset", "enact"],
+      "incantations": [["preset", "next"], ["preset", "previous"]] },
+    { "path": ["param"],  "scan": ["param", "scan"],  "enact": ["param", "enact"] },
+    { "path": ["dirty"],  "scan": ["dirty", "scan"],
+      "omens": { "kind": "choice", "choices": ["yes", "no"] } }
   ]
 }
 ```
 
-| Field | Meaning |
+| Key | Meaning |
 |---|---|
 | `lexmechanic` | format version, `1` |
-| `helper.name` | the program's command name |
-| `helper.title` | a human name, optional |
-| `helper.version` | the helper's version, optional |
-| `cli` | the helper's command tree as an nwcli description ([nwcli README](https://github.com/nerdwave-nick/nwcli#machine-readable-description)) |
-| `domains[].path` | the domain's command in `cli` |
-| `domains[].state` | the domain's state, optional: `get` and `set` are command paths in `cli`; `keyed` says the state has one value per key |
-| `domains[].actions` | command paths in `cli` that are actions, optional |
+| `name` | the lexmechanic's command name |
+| `title` | a human name, optional |
+| `version` | the lexmechanic's own version, optional |
+| `cli` | its command tree as an nwcli description ([nwcli](https://github.com/nerdwave-nick/nwcli#machine-readable-description)) |
+| `machine-spirits[].path` | the machine-spirit's command in `cli` |
+| `machine-spirits[].scan` | its `scan` command, optional |
+| `machine-spirits[].enact` | its `enact` command, optional |
+| `machine-spirits[].omens` | the omens of a machine-spirit without `enact`, as an nwcli value, optional |
+| `machine-spirits[].incantations` | its incantation commands, optional |
 
 **The command tree is the single source of names and texts.** Titles,
-summaries, descriptions and examples of domains and actions are the ones in
-`cli`. The document doesn't repeat them.
+summaries, descriptions and examples come from `cli`; the lexicon doesn't
+repeat them.
 
-**Values come from the grammar.** In `cli`:
-- An unkeyed state's `set` command has one operand: the value.
-- A keyed state's `get` command has one operand, the key. Its `set` command
-  has two typed positions: key, then value.
-- An operand's value kind says what a consumer can offer:
-  - `choice` lists the values;
+**Facets and omens come from the grammar:**
+- `scan`'s operand positions are the facets: their names, their kinds and
+  their choices or completers.
+- `enact`'s positions are the same facets, in the same order, then one more:
+  the omen.
+- An omen's kind says what a cogitator can offer:
+  - `choice` lists the omens;
+  - `number` may give a range (`min`, `max`, `step`);
   - `dynamic` names a completer to ask through `__complete`;
   - `free` accepts anything.
-- A read-only state has no `set`. Its possible values MAY be declared on the
-  `get` command's description; otherwise consumers treat them as open.
+- A machine-spirit with `scan` but no `enact` MAY declare its omens with
+  `omens`. Without it, cogitators treat them as open.
 
-Every path in `domains` MUST exist in `cli`. Every `set` MUST have the
-operands described above. A consumer MUST ignore fields it doesn't know.
+Every path in `machine-spirits` MUST exist in `cli`, and `scan` and `enact`
+MUST have the operands above. A cogitator MUST ignore keys it doesn't know.
 
-## 4. Completion
+## 4. Enlistment
 
-Dynamic values are listed by the helper itself, so they can depend on
-configuration and live state (presets on the unit, names from a mapping
-file). A consumer asks with nwcli's completion protocol:
+`<lm> lex enlist` tells servitor that the lexmechanic exists and what it
+knows. It writes an **enlistment**, a JSON file named after the
+lexmechanic, into the `lexmechanics` directory of servitor's state:
+
+1. `$SERVITOR_STATE/lexmechanics/<name>.json`, if `SERVITOR_STATE` is set;
+2. otherwise `$XDG_STATE_HOME/servitor/lexmechanics/<name>.json`, if
+   `XDG_STATE_HOME` is an absolute path;
+3. otherwise `~/.local/state/servitor/lexmechanics/<name>.json`.
+
+`--state DIR` puts it into `DIR/lexmechanics` instead. `enlist` creates the
+directory if needed, writes the file atomically (to a temporary file, then
+renamed) and prints its path. Running it again replaces the enlistment.
+
+```json
+{
+  "lexmechanic": 1,
+  "enlisted": "2027-01-01T12:00:00Z",
+  "binary": {
+    "path": "/usr/bin/quad-cortex",
+    "sha256": "9f8e…",
+    "size": 9279994
+  },
+  "lexicon": { "lexmechanic": 1, "name": "quad-cortex", "…": "the full lexicon, as lex expound prints it" }
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `lexmechanic` | format version of the enlistment, `1` |
+| `enlisted` | when it was written, RFC 3339 in UTC |
+| `binary.path` | the absolute path of the executable that enlisted, with symlinks resolved |
+| `binary.sha256` | the SHA-256 of that executable, lower-case hex |
+| `binary.size` | its size in bytes |
+| `lexicon` | the lexicon at the time of enlisting |
+
+`<lm> lex delist` removes the lexmechanic's enlistment and succeeds if
+there is none.
+
+**What a cogitator can check without running anything:**
+- **The format:** `lexmechanic` is a version it knows, in the enlistment
+  and in the lexicon.
+- **The binary:** it still exists at `binary.path`, with the same size (a
+  cheap first check) and the same `sha256`. If not, the enlistment is
+  *stale*: the cogitator MAY expound the lexicon afresh from the binary, or
+  ask for a new `lex enlist`.
+- **The name:** the file's name matches `lexicon.name`.
+
+A cogitator MUST NOT run a binary whose hash no longer matches its
+enlistment without telling its master.
+
+## 5. Completion
+
+Facets and omens of kind `dynamic` are listed by the lexmechanic itself, so
+they can follow configuration and live state. A cogitator asks with nwcli's
+completion protocol:
 
 ```
-$ quad-cortex __complete mute set ''
-mic	Microphone (row 2B)
-1A
-1B
+$ quad-cortex __complete bypass scan ''
+2A/1	model 4003
+2B/8	model 16005
 :4
 ```
 
 - Each line holds a candidate, optionally followed by a tab and a
   description.
-- The last line is `:<directive>`, as nwcli documents it.
-- Completion MAY contact the helper's daemon. It SHOULD answer within 200 ms
-  and MUST answer from its last known state rather than block when the
-  device is unreachable.
+- The last line is `:<directive>`, as nwcli documents.
+- Completion MAY ask the lexmechanic's daemon. It SHOULD answer within
+  200 ms, and MUST answer from what it last knew rather than block when the
+  device can't be reached.
 
-## 5. Command contract
+## 6. Command contract
 
-### 5.1 Exit status
+### 6.1 Exit status
 
 | Status | Meaning |
 |---|---|
 | 0 | done |
-| 1 | failed: nothing changed, or the helper can't tell (message on stderr) |
+| 1 | failed: nothing changed, or the lexmechanic can't tell (message on stderr) |
 | 2 | usage error |
-| 3 | unconfirmed: the change may or may not have happened; the consumer MUST NOT blindly retry |
+| 3 | unconfirmed: the change may or may not have happened; the cogitator MUST NOT blindly speak it again |
 
-### 5.2 Reading
+### 6.2 scan
 
-`get` prints exactly the current value, as one line, and exits 0. For a
-state with a `choice` value it prints one of the choices. When the value
-can't be read, it exits non-zero and prints nothing on stdout.
+`scan` prints exactly the current omen, as one line, and exits 0. For a
+`choice` omen it prints one of the choices, and for a `number` a decimal
+number. When the omen can't be read, it exits non-zero and prints nothing on
+stdout.
 
-### 5.3 Changing
+### 6.3 enact and incantations
 
-`set` and actions return only once the helper knows the outcome. For a state,
-that means it has seen the new value confirmed, so an immediate `get` returns
-it. They print nothing on stdout on success. Messages go to stderr.
+`enact` and incantations return only once the lexmechanic knows the outcome.
+For `enact` that means it has seen the new omen confirmed, so an immediate
+`scan` shows it. On success they print nothing on stdout; messages go to
+stderr.
 
-A `set` to the value the state already has succeeds and changes nothing.
+Enacting the omen a machine-spirit already shows succeeds and changes
+nothing.
 
-### 5.4 Watching
+## 7. servitor (informative)
 
-`<helper> watch`, when offered, prints the current value of every state, then
-one JSON object per line for every change, until interrupted:
+How servitor can use a lexicon:
+- **A machine-spirit with known omens, for one combination of facets,** is
+  exactly a servitor machine-spirit subject:
+  - its omens are the aspects' omens;
+  - `scan` (with the facets) is the auspex's scan;
+  - `enact` (with the facets and `{{omen}}`) is the enact words.
 
-```json
-{"domain": ["scene"], "value": "G", "origin": "unit", "time": "2027-01-01T12:00:00Z"}
-{"domain": ["mute"], "key": "mic", "value": "on", "origin": "consumer"}
-```
+  A rite could name the lexmechanic's machine-spirit, and servitor fills in
+  the words. Proving and reversion work as for any machine-spirit.
+- **An incantation** is a servitor incantation whose words servitor composes,
+  with its operands as inscriptions.
+- **servitor's cogitator** shows the machine-spirits, their help texts and
+  their omens, taken from the grammar and from `__complete`.
 
-- `origin` is optional. It is one of `unit` (changed on the controlled thing
-  itself), `consumer` (changed through this helper) or `other` (changed by
-  something else).
-- `time` is optional.
-- A consumer MUST ignore unknown fields and domains.
+How a rite names a lexmechanic's machine-spirit is servitor's decision, not
+part of this contract.
 
-## 6. Consumers (informative)
+## 8. Open questions
 
-How servitor can use a document:
-- **A state whose values are known** maps onto a rite of aspects:
-  - each value becomes an aspect;
-  - `get` becomes a machine-spirit's scan;
-  - `set` becomes its enact words, with `{{omen}}` as the value.
-
-  A rite could reference a state, and servitor fills in both commands.
-  Rollback and proving work as for any machine-spirit.
-- **An action** maps onto an edict, with its operands as inscriptions.
-- **The cogitator** shows domains, their help texts and the choices from
-  the grammar and from `__complete`.
-
-How servitor references a state in a rite is servitor's decision and not
-part of this format.
-
-## 7. Open questions
-
-1. Key vocabulary: plain English, as in this draft, or servitor's tongue
-   (aspects, inscriptions)?
-2. Discovery: how consumers find helpers (`PATH` naming, a registration
-   directory, configuration). Deliberately left open.
-3. Typed values beyond nwcli's kinds, such as numbers with a range and step.
-4. States with more than one key.
-5. Whether `watch` should be part of the document (its output fields), so
-   consumers can validate it.
+1. Whether enlistments should carry a signature or only the hash.
+2. How a cogitator learns of a lexmechanic that never enlisted, if at all.

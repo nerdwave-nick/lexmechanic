@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/nerdwave-nick/lexmechanic/main/schema/enlistment.schema.json",
+  "title": "lexmechanic enlistment",
+  "description": "What `lex enlist` writes to servitor's state, lexmechanics/<name>.json (SPEC.md, Section 4).",
+  "type": "object",
+  "required": [
+    "lexmechanic",
+    "enlisted",
+    "binary",
+    "lexicon"
+  ],
+  "properties": {
+    "lexmechanic": {
+      "const": 1,
+      "description": "Format version of the enlistment."
+    },
+    "enlisted": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When it was written, RFC 3339 in UTC."
+    },
+    "binary": {
+      "type": "object",
+      "required": [
+        "path",
+        "sha256",
+        "size"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "pattern": "^/",
+          "description": "Absolute, symlinks resolved."
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "lexicon": {
+      "$ref": "lexicon.schema.json"
+    }
+  }
+}

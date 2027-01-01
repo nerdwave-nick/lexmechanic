@@ -4,19 +4,19 @@ Date: 2027-01-01
 
 ## Context
 
-The shortest command shape, `<helper> <domain> [<value>]`, makes a bare
-domain a read and a value a write. Actions share the same position, so
-`preset next` could mean the action "next" or a preset named "next".
+The shortest command shape, `<lm> <spirit> [<omen>]`, makes a bare
+machine-spirit a read and an omen a write. Incantations share that position,
+so `preset next` could mean the incantation "next" or a preset named "next".
 
 ## Decision
 
-States are read with `<domain> get` and changed with `<domain> set`. `get`,
-`set` and `watch` are reserved, and names beginning with `__` belong to the
-contract. A helper whose declaration collides with these rules refuses to
-start.
+A machine-spirit is read with `<spirit> scan` and changed with
+`<spirit> enact`. `scan` and `enact` are never incantations, `lex` is never a
+machine-spirit, and names beginning with `__` belong to the contract. A
+lexmechanic whose command tree breaks these rules refuses to start.
 
 ## Consequences
 
-- Every command has one meaning, and consumers can derive a state's read and
-  write without guessing.
+- Every command has one meaning, and cogitators derive a machine-spirit's
+  read and write without guessing.
 - Commands are one word longer than the shortest form.

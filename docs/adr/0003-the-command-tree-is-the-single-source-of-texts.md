@@ -4,22 +4,22 @@ Date: 2027-01-01
 
 ## Context
 
-A helper's help pages, its shell completion and its lexmechanic document all
+A lexmechanic's help pages, its shell completion and its lexicon all
 describe the same commands. Written separately, they drift apart.
 
 ## Decision
 
-Helpers declare their command line with nwcli. The document embeds nwcli's
-machine-readable description of that tree and adds only what the grammar
-can't express: which commands are domains, state verbs and actions, and
-whether a state is keyed. Names, help texts, value kinds, choices and
-completer names come from the tree. Operands that mean different things (a
-key, then a value) use nwcli's typed operand positions.
+Lexmechanics declare their command line with nwcli. The lexicon embeds
+nwcli's machine-readable description of that tree and adds only what the
+grammar can't say: which commands are machine-spirits, scans, enactments
+and incantations, and the omens of a machine-spirit that can only be read.
+Names, help texts, value kinds, choices, number ranges and completers come
+from the tree. Facets and omens are nwcli's typed operand positions.
 
 ## Consequences
 
-- Help, completion and the document can't disagree.
-- The document's format depends on nwcli's description format, which is
+- Help, completion and the lexicon can't disagree.
+- The lexicon's format depends on nwcli's description format, which is
   versioned on its own (`"nwcli": 1`).
-- Helpers in other languages must produce the same description layout, or
-  build their command line with nwcli.
+- A lexmechanic in another language must produce the same description, or
+  build its command line with nwcli.
