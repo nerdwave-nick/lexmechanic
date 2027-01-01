@@ -33,8 +33,11 @@ quad-cortex connection enact paused     # release the unit for Cortex Control
 
 Two things to know about `preset`:
 - Recalling a preset discards unsaved changes to the live one, exactly as on
-  the unit. Check `dirty scan` first if that matters. Enacting the position
-  that is already loaded does nothing.
+  the unit. When there are any, the command asks first: it changes nothing,
+  prints the question and exits with status 4. Repeat it with `--consent` to
+  go ahead, or add `--foresee` to only see what would happen. Muting a row
+  counts as an unsaved change. Enacting the position that is already loaded
+  does nothing.
 - What the unit does on `preset next` past the last preset of a setlist
   hasn't been tried yet.
 
@@ -69,6 +72,12 @@ daemon that holds the connection:
 - The daemon reconnects by itself when the unit is unplugged or turned off.
 - Each command answers in milliseconds from the daemon's state, which the
   unit's own pushes keep current. That includes changes you make on the unit.
+- While the unit is away, commands fail at once. The daemon looks for it
+  again every 30 seconds at the latest, so it can take that long after you
+  turn the unit on.
+- After installing a new version, restart the daemon
+  (`systemctl --user restart quad-cortex`). Commands refuse to talk to a
+  daemon of another build.
 - Without a daemon, each command connects on its own and disconnects again.
 
 ```sh

@@ -16,6 +16,7 @@ import (
 type device interface {
 	Scene() quadcortex.Scene
 	Preset() quadcortex.PresetRef
+	PresetName() string
 	Dirty() bool
 	OutputMuted(quadcortex.Row) bool
 	NoiseGate(quadcortex.Row) bool
@@ -59,7 +60,7 @@ type rig struct {
 	mu            sync.Mutex
 	dev           device
 	paused        bool
-	lastErr       error
+	lastErr       error              // why Run waits before its next attempt; nil otherwise
 	changed       chan struct{}      // closed and replaced on every change
 	cancelConnect context.CancelFunc // the daemon's attempt in progress, if any
 	connecting    chan struct{}      // closed when that attempt has ended
@@ -112,16 +113,18 @@ func (r *rig) Run(ctx context.Context) error {
 			continue
 		}
 		if dev == nil {
-			err := r.attempt(ctx)
+			changed, err := r.attempt(ctx)
 			switch {
 			case ctx.Err() != nil:
 				return ctx.Err()
 			case err == nil:
 				r.logf("connected")
 				continue
-			case !errors.Is(err, errPaused):
-				r.logf("connecting: %v (retrying in %v)", err, backoff)
+			case errors.Is(err, errPaused):
+				backoff = r.minBackoff
+				continue
 			}
+			r.logf("connecting: %v (retrying in %v)", err, backoff)
 			if err := wait(changed); err != nil {
 				return err
 			}
@@ -139,11 +142,18 @@ func (r *rig) Run(ctx context.Context) error {
 		// Close even a session that ended by itself: it still holds the lock
 		// on the unit, which would make the next attempt fail.
 		cause := dev.Err()
+		if cause == nil {
+			cause = errors.New("the session ended")
+		}
 		dev.Close()
+		short := time.Since(since) < r.minSession
 		r.mu.Lock()
 		ours := r.dev == dev // false when a pause closed it
 		if ours {
-			r.dev, r.lastErr = nil, cause
+			r.dev = nil
+			if short { // otherwise the next attempt follows at once
+				r.lastErr = cause
+			}
 			r.notify()
 		}
 		changed = r.changed
@@ -152,7 +162,7 @@ func (r *rig) Run(ctx context.Context) error {
 			continue
 		}
 		r.logf("disconnected: %v", cause)
-		if time.Since(since) >= r.minSession {
+		if !short {
 			backoff = r.minBackoff
 			continue
 		}
@@ -165,7 +175,8 @@ func (r *rig) Run(ctx context.Context) error {
 // attempt connects once, in a way a pause can cancel, and installs the
 // session. A pause sees either the attempt, which then closes its session
 // before it ends, or the installed session; never a gap between the two.
-func (r *rig) attempt(ctx context.Context) error {
+// After a failure it returns the channel that announces the next change.
+func (r *rig) attempt(ctx context.Context) (<-chan struct{}, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	done := make(chan struct{})
@@ -173,8 +184,9 @@ func (r *rig) attempt(ctx context.Context) error {
 	r.mu.Lock()
 	if r.paused { // since Run last looked
 		r.mu.Unlock()
-		return errPaused
+		return nil, errPaused
 	}
+	r.lastErr = nil
 	r.cancelConnect, r.connecting = cancel, done
 	r.mu.Unlock()
 
@@ -184,25 +196,28 @@ func (r *rig) attempt(ctx context.Context) error {
 	r.cancelConnect, r.connecting = nil, nil
 	paused := r.paused
 	if err == nil && !paused {
-		r.dev, r.lastErr = d, nil
+		r.dev = d
 		r.notify()
 	}
-	if err != nil && !paused {
+	if err != nil && !paused { // tell the commands waiting for this attempt
 		r.lastErr = err
+		r.notify()
 	}
+	changed := r.changed
 	r.mu.Unlock()
 	switch {
 	case err == nil && paused:
 		d.Close()
-		return errPaused
+		return nil, errPaused
 	case paused:
-		return errPaused
+		return nil, errPaused
 	}
-	return err
+	return changed, err
 }
 
 // device returns the connected unit. In the daemon it waits up to
-// connectWait for a (re)connection; otherwise it connects itself.
+// connectWait for an attempt that is due or in progress, and fails at once
+// while Run waits after a failed one. Otherwise it connects itself.
 func (r *rig) device(ctx context.Context) (device, error) {
 	inDaemon := lexmechanic.InDaemon(ctx)
 	deadline := time.After(r.connectWait)
@@ -230,16 +245,15 @@ func (r *rig) device(ctx context.Context) (device, error) {
 			r.dev = d
 			r.mu.Unlock()
 			return d, nil
+		case lastErr != nil:
+			return nil, fmt.Errorf("not connected to the Quad Cortex: %w (the daemon keeps trying)", lastErr)
 		}
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-changed:
 		case <-deadline:
-			if lastErr != nil {
-				return nil, fmt.Errorf("not connected to the Quad Cortex: %w", lastErr)
-			}
-			return nil, errors.New("not connected to the Quad Cortex")
+			return nil, errors.New("still connecting to the Quad Cortex; try again shortly")
 		}
 	}
 }
@@ -274,7 +288,7 @@ func (r *rig) setPaused(ctx context.Context, paused bool) error {
 		r.mu.Unlock()
 		return errors.New("pausing needs the daemon ('quad-cortex lex serve')")
 	}
-	r.paused = paused
+	r.paused, r.lastErr = paused, nil
 	r.notify()
 	if !paused {
 		r.mu.Unlock()
