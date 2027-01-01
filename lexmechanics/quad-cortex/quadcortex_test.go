@@ -1,0 +1,417 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	quadcortex "github.com/nerdwave-nick/go-quadcortex/coros4.2.0"
+)
+
+// fakeDevice is a Quad Cortex session in memory.
+type fakeDevice struct {
+	mu     sync.Mutex
+	scene  quadcortex.Scene
+	preset quadcortex.PresetRef
+	dirty  bool
+	muted  map[quadcortex.Row]bool
+	gate   map[quadcortex.Row]bool
+	blocks map[quadcortex.Cell]block
+	fail   error // returned by the next write
+	done   chan struct{}
+	err    error
+	closed atomic.Bool
+}
+
+func newFakeDevice() *fakeDevice {
+	cell := quadcortex.Cell{Row: quadcortex.Row2B, Column: 7}
+	return &fakeDevice{
+		scene:  quadcortex.SceneH,
+		preset: quadcortex.PresetRef{Setlist: "/media/p4/Presets/Demo", Position: 2},
+		muted:  map[quadcortex.Row]bool{},
+		gate:   map[quadcortex.Row]bool{quadcortex.Row2A: true},
+		blocks: map[quadcortex.Cell]block{cell: {Cell: cell, Model: 16005, Params: map[int]float64{1: 0.5}}},
+		done:   make(chan struct{}),
+	}
+}
+
+func (f *fakeDevice) lock() func()                      { f.mu.Lock(); return f.mu.Unlock }
+func (f *fakeDevice) Scene() quadcortex.Scene           { defer f.lock()(); return f.scene }
+func (f *fakeDevice) Preset() quadcortex.PresetRef      { defer f.lock()(); return f.preset }
+func (f *fakeDevice) Dirty() bool                       { defer f.lock()(); return f.dirty }
+func (f *fakeDevice) OutputMuted(r quadcortex.Row) bool { defer f.lock()(); return f.muted[r] }
+func (f *fakeDevice) NoiseGate(r quadcortex.Row) bool   { defer f.lock()(); return f.gate[r] }
+func (f *fakeDevice) Block(c quadcortex.Cell) (block, bool) {
+	defer f.lock()()
+	b, ok := f.blocks[c]
+	return b, ok
+}
+
+func (f *fakeDevice) Blocks() []block {
+	defer f.lock()()
+	var out []block
+	for _, b := range f.blocks {
+		out = append(out, b)
+	}
+	return out
+}
+
+// write applies fn unless a failure is queued.
+func (f *fakeDevice) write(fn func()) error {
+	defer f.lock()()
+	if err := f.fail; err != nil {
+		f.fail = nil
+		return err
+	}
+	fn()
+	f.dirty = true
+	return nil
+}
+
+func (f *fakeDevice) SetScene(_ context.Context, s quadcortex.Scene) error {
+	return f.write(func() { f.scene = s })
+}
+
+func (f *fakeDevice) RecallPreset(_ context.Context, p quadcortex.PresetRef) error {
+	return f.write(func() { f.preset = p })
+}
+
+func (f *fakeDevice) SetOutputMuted(_ context.Context, r quadcortex.Row, m bool) error {
+	return f.write(func() { f.muted[r] = m })
+}
+
+func (f *fakeDevice) SetNoiseGate(_ context.Context, r quadcortex.Row, on bool) error {
+	return f.write(func() { f.gate[r] = on })
+}
+
+func (f *fakeDevice) SetBypass(_ context.Context, c quadcortex.Cell, b bool) error {
+	return f.write(func() {
+		blk := f.blocks[c]
+		blk.Bypassed = b
+		f.blocks[c] = blk
+	})
+}
+
+func (f *fakeDevice) SetParameter(_ context.Context, c quadcortex.Cell, i int, v float64) error {
+	return f.write(func() { f.blocks[c].Params[i] = v })
+}
+
+func (f *fakeDevice) Done() <-chan struct{} { return f.done }
+func (f *fakeDevice) Err() error            { defer f.lock()(); return f.err }
+func (f *fakeDevice) Close() error {
+	if f.closed.CompareAndSwap(false, true) {
+		f.unplug(quadcortex.ErrClosed)
+	}
+	return nil
+}
+
+// unplug ends the session as if the unit went away.
+func (f *fakeDevice) unplug(err error) {
+	f.mu.Lock()
+	if f.err == nil {
+		f.err = err
+		close(f.done)
+	}
+	f.mu.Unlock()
+}
+
+// connector hands out fake devices and counts the attempts.
+type connector struct {
+	mu       sync.Mutex
+	devices  []*fakeDevice
+	attempts atomic.Int32
+	fail     atomic.Bool
+}
+
+func (c *connector) connect(context.Context) (device, error) {
+	c.attempts.Add(1)
+	if c.fail.Load() {
+		return nil, errors.New("no Quad Cortex found")
+	}
+	d := newFakeDevice()
+	c.mu.Lock()
+	c.devices = append(c.devices, d)
+	c.mu.Unlock()
+	return d, nil
+}
+
+func (c *connector) last() *fakeDevice {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.devices) == 0 {
+		return nil
+	}
+	return c.devices[len(c.devices)-1]
+}
+
+func quiet(string, ...any) {}
+
+func testRig(c *connector) *rig {
+	r := newRig(c.connect, quiet)
+	r.connectWait, r.minBackoff, r.maxBackoff = 500*time.Millisecond, 10*time.Millisecond, 20*time.Millisecond
+	return r
+}
+
+func testConfig(t *testing.T) *config {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"rows": {"mic": "2B"}, "cells": {"tuner": "2B/8"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cfg
+}
+
+func invoke(t *testing.T, r *rig, cfg *config, args ...string) (int, string, string) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	p := program(r, cfg)
+	p.Daemon = nil // run the handlers in-process
+	code := p.Run(context.Background(), args, &out, &errOut)
+	return code, out.String(), errOut.String()
+}
+
+func TestMachineSpirits(t *testing.T) {
+	c := &connector{}
+	r, cfg := testRig(c), testConfig(t)
+	steps := []struct {
+		args []string
+		out  string
+	}{
+		{[]string{"scene", "scan"}, "H\n"},
+		{[]string{"scene", "enact", "B"}, ""},
+		{[]string{"scene", "scan"}, "B\n"},
+		{[]string{"preset", "scan"}, "2\n"},
+		{[]string{"preset", "next"}, ""},
+		{[]string{"preset", "scan"}, "3\n"},
+		{[]string{"preset", "previous"}, ""},
+		{[]string{"preset", "enact", "0"}, ""},
+		{[]string{"preset", "scan"}, "0\n"},
+		{[]string{"mute", "scan", "mic"}, "off\n"},
+		{[]string{"mute", "enact", "mic", "on"}, ""},
+		{[]string{"mute", "scan", "2B"}, "on\n"},
+		{[]string{"gate", "scan", "2A"}, "on\n"},
+		{[]string{"gate", "enact", "2A", "off"}, ""},
+		{[]string{"gate", "scan", "2A"}, "off\n"},
+		{[]string{"bypass", "scan", "tuner"}, "off\n"},
+		{[]string{"bypass", "enact", "2B/8", "on"}, ""},
+		{[]string{"bypass", "scan", "2B/8"}, "on\n"},
+		{[]string{"param", "scan", "2B/8", "1"}, "0.5\n"},
+		{[]string{"param", "enact", "tuner", "1", "0.75"}, ""},
+		{[]string{"param", "scan", "2B/8", "1"}, "0.75\n"},
+		{[]string{"dirty", "scan"}, "yes\n"},
+	}
+	for _, s := range steps {
+		code, out, errOut := invoke(t, r, cfg, s.args...)
+		if code != 0 || out != s.out {
+			t.Fatalf("%v: %d %q %q, want %q", s.args, code, out, errOut, s.out)
+		}
+	}
+	if c.attempts.Load() != 1 {
+		t.Fatalf("direct mode must connect once and reuse the session, connected %d times", c.attempts.Load())
+	}
+}
+
+func TestSpiritErrors(t *testing.T) {
+	c := &connector{}
+	r, cfg := testRig(c), testConfig(t)
+	for _, tc := range []struct {
+		args []string
+		code int
+		want string
+	}{
+		{[]string{"mute", "scan", "guitar"}, 1, `ROW "guitar" is not a row`},
+		{[]string{"bypass", "scan", "1A/1"}, 1, "no block at 1A/1"},
+		{[]string{"param", "scan", "2B/8", "9"}, 1, "has no parameter 9"},
+		{[]string{"scene", "enact", "Z"}, 2, "is not one of"},
+		{[]string{"param", "enact", "2B/8", "1", "2"}, 2, "out of range"},
+		{[]string{"connection", "enact", "paused"}, 1, "pausing needs the daemon"},
+	} {
+		code, _, errOut := invoke(t, r, cfg, tc.args...)
+		if code != tc.code || !strings.Contains(errOut, tc.want) {
+			t.Errorf("%v: %d %q, want %d %q", tc.args, code, errOut, tc.code, tc.want)
+		}
+	}
+	invoke(t, r, cfg, "preset", "enact", "0")
+	if code, _, errOut := invoke(t, r, cfg, "preset", "previous"); code != 1 || !strings.Contains(errOut, "first preset") {
+		t.Errorf("previous at 0: %d %q", code, errOut)
+	}
+	c.last().fail = fmt.Errorf("no echo: %w", quadcortex.ErrUnconfirmedWrite)
+	if code, _, _ := invoke(t, r, cfg, "scene", "enact", "A"); code != 3 {
+		t.Errorf("an unconfirmed write must exit 3, got %d", code)
+	}
+	c.last().fail = errors.New("rejected")
+	if code, _, _ := invoke(t, r, cfg, "scene", "enact", "A"); code != 1 {
+		t.Errorf("a failed write must exit 1, got %d", code)
+	}
+	c.fail.Store(true)
+	r2 := testRig(c)
+	if code, _, errOut := invoke(t, r2, cfg, "scene", "scan"); code != 1 || !strings.Contains(errOut, "no Quad Cortex found") {
+		t.Errorf("no unit: %d %q", code, errOut)
+	}
+}
+
+func TestCompleters(t *testing.T) {
+	c := &connector{}
+	r, cfg := testRig(c), testConfig(t)
+	code, out, _ := invoke(t, r, cfg, "__complete", "mute", "scan", "")
+	if code != 0 || !strings.HasPrefix(out, "1A\n1B\n2A\n2B\nmic\trow 2B\n") {
+		t.Fatalf("rows = %d %q", code, out)
+	}
+	// Not connected yet: only the aliases, and no waiting.
+	if _, out, _ := invoke(t, r, cfg, "__complete", "bypass", "scan", ""); out != "tuner\tcell 2B/8\n:36\n" {
+		t.Fatalf("cells before connecting = %q", out)
+	}
+	invoke(t, r, cfg, "scene", "scan") // connects
+	if _, out, _ := invoke(t, r, cfg, "__complete", "bypass", "scan", ""); !strings.Contains(out, "2B/8\tmodel 16005\n") {
+		t.Fatalf("cells when connected = %q", out)
+	}
+}
+
+func TestLexiconFollowsTheContract(t *testing.T) {
+	r, cfg := testRig(&connector{}), testConfig(t)
+	code, out, errOut := invoke(t, r, cfg, "lex", "expound")
+	if code != 0 || !strings.Contains(out, `"name": "quad-cortex"`) || !strings.Contains(out, `"machine-spirits"`) {
+		t.Fatalf("expound = %d %q %q", code, out, errOut)
+	}
+	if _, err := program(r, cfg).Lexicon(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+}
+
+func TestRigReconnectsPausesAndResumes(t *testing.T) {
+	c := &connector{}
+	r := testRig(c)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- r.Run(ctx) }()
+
+	d, err := r.device(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := d.(*fakeDevice)
+
+	first.unplug(errors.New("unplugged"))
+	waitFor(t, "a reconnect", func() bool { return c.attempts.Load() == 2 && r.current() != nil })
+	if r.current() == device(first) {
+		t.Fatal("still holding the unplugged session")
+	}
+
+	if err := r.setPaused(true); err != nil {
+		t.Fatal(err)
+	}
+	if !c.last().closed.Load() {
+		t.Fatal("pausing must close the session to release the unit")
+	}
+	if _, err := r.device(context.Background()); !errors.Is(err, errPaused) {
+		t.Fatalf("device while paused = %v", err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if c.attempts.Load() != 2 {
+		t.Fatal("a paused rig must not reconnect")
+	}
+	if err := r.setPaused(false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.device(context.Background()); err != nil {
+		t.Fatalf("after resuming: %v", err)
+	}
+	if c.attempts.Load() != 3 {
+		t.Fatalf("attempts = %d, want 3", c.attempts.Load())
+	}
+
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("run = %v", err)
+	}
+	if !c.last().closed.Load() {
+		t.Fatal("stopping the daemon must close the session")
+	}
+}
+
+func TestRigWaitsThenReportsTheLastError(t *testing.T) {
+	c := &connector{}
+	c.fail.Store(true)
+	r := testRig(c)
+	r.connectWait = 100 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go r.Run(ctx)
+	waitFor(t, "an attempt", func() bool { return c.attempts.Load() > 0 })
+	_, err := r.device(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "no Quad Cortex found") {
+		t.Fatalf("device = %v", err)
+	}
+	c.fail.Store(false)
+	if _, err := r.device(context.Background()); err != nil {
+		t.Fatalf("after the unit appears: %v", err)
+	}
+}
+
+func TestConfig(t *testing.T) {
+	missing, err := loadConfig(filepath.Join(t.TempDir(), "none.json"))
+	if err != nil || len(missing.rows) != 0 {
+		t.Fatalf("missing config = %+v, %v", missing, err)
+	}
+	for name, body := range map[string]string{
+		"alias is a row":  `{"rows": {"2B": "1A"}}`,
+		"bad row target":  `{"rows": {"mic": "3C"}}`,
+		"alias is a cell": `{"cells": {"1A/1": "2B/8"}}`,
+		"bad cell target": `{"cells": {"x": "9Z/1"}}`,
+		"not json":        `{`,
+	} {
+		path := filepath.Join(t.TempDir(), "config.json")
+		os.WriteFile(path, []byte(body), 0o600)
+		if _, err := loadConfig(path); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	t.Setenv("QUAD_CORTEX_CONFIG", "/etc/qc.json")
+	if configPath() != "/etc/qc.json" {
+		t.Fatal("QUAD_CORTEX_CONFIG must win")
+	}
+	t.Setenv("QUAD_CORTEX_CONFIG", "")
+	t.Setenv("XDG_CONFIG_HOME", "/xdg")
+	if configPath() != "/xdg/quad-cortex/config.json" {
+		t.Fatalf("configPath = %q", configPath())
+	}
+}
+
+func TestResumeRetriesPromptly(t *testing.T) {
+	c := &connector{}
+	c.fail.Store(true)
+	r := testRig(c)
+	r.minBackoff, r.maxBackoff = 10*time.Millisecond, time.Hour
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go r.Run(ctx)
+	// Let the backoff grow well past the test's patience.
+	waitFor(t, "several attempts", func() bool { return c.attempts.Load() >= 6 })
+	r.setPaused(true)
+	c.fail.Store(false)
+	r.setPaused(false)
+	waitFor(t, "a prompt reconnect after resuming", func() bool { return r.current() != nil })
+}

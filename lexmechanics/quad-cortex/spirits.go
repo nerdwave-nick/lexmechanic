@@ -1,0 +1,284 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+
+	quadcortex "github.com/nerdwave-nick/go-quadcortex/coros4.2.0"
+	"github.com/nerdwave-nick/lexmechanic"
+	"github.com/nerdwave-nick/nwcli"
+)
+
+// version is set at build time: -ldflags "-X main.version=…".
+var version = "0.1.0-dev"
+
+// program declares the Quad Cortex lexmechanic over a rig and a config.
+func program(r *rig, cfg *config) *lexmechanic.Program {
+	row := lexmechanic.Facet{Name: "ROW", Value: lexmechanic.Dynamic("rows")}
+	cell := lexmechanic.Facet{Name: "CELL", Value: lexmechanic.Dynamic("cells")}
+	onOff := lexmechanic.Choice("on", "off")
+
+	// with runs fn against the connected unit and maps the library's
+	// uncertain outcome onto lexmechanic's.
+	with := func(ctx context.Context, fn func(device) error) error {
+		d, err := r.device(ctx)
+		if err != nil {
+			return err
+		}
+		if err := fn(d); err != nil {
+			if errors.Is(err, quadcortex.ErrUnconfirmedWrite) {
+				return fmt.Errorf("%w: %v", lexmechanic.ErrUnconfirmed, err)
+			}
+			return err
+		}
+		return nil
+	}
+	read := func(ctx context.Context, fn func(device) (string, error)) (string, error) {
+		var out string
+		err := with(ctx, func(d device) error {
+			var err error
+			out, err = fn(d)
+			return err
+		})
+		return out, err
+	}
+	recallOffset := func(delta int) func(context.Context, []string) error {
+		return func(ctx context.Context, _ []string) error {
+			return with(ctx, func(d device) error {
+				p := d.Preset()
+				if p.Setlist == "" {
+					return errors.New("the loaded preset's setlist is unknown")
+				}
+				if p.Position+delta < 0 {
+					return errors.New("already at the first preset")
+				}
+				p.Position += delta
+				return d.RecallPreset(ctx, p)
+			})
+		}
+	}
+
+	return &lexmechanic.Program{
+		Name:    "quad-cortex",
+		Title:   "Quad Cortex",
+		Version: version,
+		Summary: "Control a Neural DSP Quad Cortex (CorOS 4.2.0) over USB",
+		Daemon:  &lexmechanic.Daemon{Direct: true, Run: r.Run},
+		Spirits: []*lexmechanic.Spirit{
+			{
+				Name: "scene", Summary: "The active scene of the loaded preset",
+				Omen: lexmechanic.Choice("A", "B", "C", "D", "E", "F", "G", "H"), OmenName: "SCENE",
+				Scan: func(ctx context.Context, _ []string) (string, error) {
+					return read(ctx, func(d device) (string, error) { return d.Scene().String(), nil })
+				},
+				Enact: func(ctx context.Context, _ []string, omen string) error {
+					s, err := quadcortex.ParseScene(omen)
+					if err != nil {
+						return err
+					}
+					return with(ctx, func(d device) error { return d.SetScene(ctx, s) })
+				},
+			},
+			{
+				Name: "preset", Summary: "The loaded preset's position in its setlist (from 0)",
+				Omen: lexmechanic.Number(nwcli.AtLeast(0).Every(1)), OmenName: "POSITION",
+				Scan: func(ctx context.Context, _ []string) (string, error) {
+					return read(ctx, func(d device) (string, error) { return strconv.Itoa(d.Preset().Position), nil })
+				},
+				Enact: func(ctx context.Context, _ []string, omen string) error {
+					pos, err := strconv.Atoi(omen)
+					if err != nil {
+						return err
+					}
+					return with(ctx, func(d device) error {
+						p := d.Preset()
+						if p.Setlist == "" {
+							return errors.New("the loaded preset's setlist is unknown")
+						}
+						p.Position = pos
+						return d.RecallPreset(ctx, p)
+					})
+				},
+				Incantations: []*lexmechanic.Incantation{
+					{Name: "next", Summary: "Recall the next preset in the setlist", Run: recallOffset(1)},
+					{Name: "previous", Summary: "Recall the previous preset in the setlist", Run: recallOffset(-1)},
+				},
+			},
+			{
+				Name: "mute", Summary: "A row's output mute (inputs can't be muted directly; mute the row they run through)",
+				Facets: []lexmechanic.Facet{row}, Omen: onOff, OmenName: "STATE",
+				Scan: func(ctx context.Context, f []string) (string, error) {
+					rw, err := cfg.row(f[0])
+					if err != nil {
+						return "", err
+					}
+					return read(ctx, func(d device) (string, error) { return onOffText(d.OutputMuted(rw)), nil })
+				},
+				Enact: func(ctx context.Context, f []string, omen string) error {
+					rw, err := cfg.row(f[0])
+					if err != nil {
+						return err
+					}
+					return with(ctx, func(d device) error { return d.SetOutputMuted(ctx, rw, omen == "on") })
+				},
+			},
+			{
+				Name: "gate", Summary: "A row input's noise gate",
+				Facets: []lexmechanic.Facet{row}, Omen: onOff, OmenName: "STATE",
+				Scan: func(ctx context.Context, f []string) (string, error) {
+					rw, err := cfg.row(f[0])
+					if err != nil {
+						return "", err
+					}
+					return read(ctx, func(d device) (string, error) { return onOffText(d.NoiseGate(rw)), nil })
+				},
+				Enact: func(ctx context.Context, f []string, omen string) error {
+					rw, err := cfg.row(f[0])
+					if err != nil {
+						return err
+					}
+					return with(ctx, func(d device) error { return d.SetNoiseGate(ctx, rw, omen == "on") })
+				},
+			},
+			{
+				Name: "bypass", Summary: "Whether a block is bypassed (on) or enabled (off)",
+				Facets: []lexmechanic.Facet{cell}, Omen: onOff, OmenName: "STATE",
+				Scan: func(ctx context.Context, f []string) (string, error) {
+					c, err := cfg.cell(f[0])
+					if err != nil {
+						return "", err
+					}
+					return read(ctx, func(d device) (string, error) {
+						b, ok := d.Block(c)
+						if !ok {
+							return "", fmt.Errorf("no block at %v", c)
+						}
+						return onOffText(b.Bypassed), nil
+					})
+				},
+				Enact: func(ctx context.Context, f []string, omen string) error {
+					c, err := cfg.cell(f[0])
+					if err != nil {
+						return err
+					}
+					return with(ctx, func(d device) error { return d.SetBypass(ctx, c, omen == "on") })
+				},
+			},
+			{
+				Name: "param", Summary: "A block parameter, normalized to 0..1 (unconfirmed on hardware)",
+				Facets: []lexmechanic.Facet{cell, {Name: "INDEX", Value: lexmechanic.Number(nwcli.Between(0, 63).Every(1))}},
+				Omen:   lexmechanic.Number(nwcli.Between(0, 1)), OmenName: "VALUE",
+				Scan: func(ctx context.Context, f []string) (string, error) {
+					c, index, err := cellIndex(cfg, f)
+					if err != nil {
+						return "", err
+					}
+					return read(ctx, func(d device) (string, error) {
+						b, ok := d.Block(c)
+						if !ok {
+							return "", fmt.Errorf("no block at %v", c)
+						}
+						v, ok := b.Params[index]
+						if !ok {
+							return "", fmt.Errorf("the block at %v has no parameter %d", c, index)
+						}
+						return strconv.FormatFloat(v, 'g', -1, 64), nil
+					})
+				},
+				Enact: func(ctx context.Context, f []string, omen string) error {
+					c, index, err := cellIndex(cfg, f)
+					if err != nil {
+						return err
+					}
+					v, err := strconv.ParseFloat(omen, 64)
+					if err != nil {
+						return err
+					}
+					return with(ctx, func(d device) error { return d.SetParameter(ctx, c, index, v) })
+				},
+			},
+			{
+				Name: "dirty", Summary: "Whether the live preset has unsaved changes",
+				Omen: lexmechanic.Choice("yes", "no"),
+				Scan: func(ctx context.Context, _ []string) (string, error) {
+					return read(ctx, func(d device) (string, error) {
+						if d.Dirty() {
+							return "yes", nil
+						}
+						return "no", nil
+					})
+				},
+			},
+			{
+				Name: "connection", Summary: "The USB connection; paused releases the unit, e.g. for Cortex Control (daemon only)",
+				Omen: lexmechanic.Choice("active", "paused"), OmenName: "STATE",
+				Scan: func(context.Context, []string) (string, error) {
+					if r.isPaused() {
+						return "paused", nil
+					}
+					return "active", nil
+				},
+				Enact: func(_ context.Context, _ []string, omen string) error {
+					return r.setPaused(omen == "paused")
+				},
+			},
+		},
+		Completers: map[string]nwcli.Completer{
+			"rows":  rowCompleter(r, cfg),
+			"cells": cellCompleter(r, cfg),
+		},
+	}
+}
+
+func onOffText(on bool) string {
+	if on {
+		return "on"
+	}
+	return "off"
+}
+
+func cellIndex(cfg *config, f []string) (quadcortex.Cell, int, error) {
+	c, err := cfg.cell(f[0])
+	if err != nil {
+		return quadcortex.Cell{}, 0, err
+	}
+	index, err := strconv.Atoi(f[1])
+	if err != nil {
+		return quadcortex.Cell{}, 0, err
+	}
+	return c, index, nil
+}
+
+// rowCompleter offers the four rows and the row aliases. It never waits for
+// the unit.
+func rowCompleter(r *rig, cfg *config) nwcli.Completer {
+	return func(nwcli.Context) ([]nwcli.Candidate, nwcli.Directive) {
+		var out []nwcli.Candidate
+		for _, rw := range []quadcortex.Row{quadcortex.Row1A, quadcortex.Row1B, quadcortex.Row2A, quadcortex.Row2B} {
+			out = append(out, nwcli.Candidate{Value: rw.String()})
+		}
+		for _, alias := range sortedKeys(cfg.rows) {
+			out = append(out, nwcli.Candidate{Value: alias, Description: "row " + cfg.rows[alias].String()})
+		}
+		return out, nwcli.NoFiles | nwcli.KeepOrder
+	}
+}
+
+// cellCompleter offers the cell aliases and, when connected, the occupied
+// cells with their model. It never waits for the unit.
+func cellCompleter(r *rig, cfg *config) nwcli.Completer {
+	return func(nwcli.Context) ([]nwcli.Candidate, nwcli.Directive) {
+		var out []nwcli.Candidate
+		for _, alias := range sortedKeys(cfg.cells) {
+			out = append(out, nwcli.Candidate{Value: alias, Description: "cell " + cfg.cells[alias].String()})
+		}
+		if d := r.current(); d != nil {
+			for _, b := range d.Blocks() {
+				out = append(out, nwcli.Candidate{Value: b.Cell.String(), Description: fmt.Sprintf("model %d", b.Model)})
+			}
+		}
+		return out, nwcli.NoFiles | nwcli.KeepOrder
+	}
+}
