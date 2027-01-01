@@ -60,8 +60,8 @@ or the labels.
 - A selector takes its label exactly as shown, such as `LP`.
 - A label that begins with a dash and a letter, such as `-Envelope`, needs `--`
   before the operands: `param enact -- 1A/3 mode -Envelope`.
-- For about 50 parameters the unit doesn't tell the scale, such as the levels of
-  FX loops and the SOURCE of a sidechain. Those stay numbers from 0 to 1, and
+- For about 40 parameters the scale isn't known, such as the SOURCE of a
+  sidechain. Those stay numbers from 0 to 1, and
   completion says so.
 
 Until v0.2.2, `param` took an INDEX and a number from 0 to 1 for every parameter.
