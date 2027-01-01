@@ -46,9 +46,14 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 		})
 		return out, err
 	}
-	// edit is with for a change to the live preset.
-	edit := func(ctx context.Context, fn func(device) error) error {
+	// edit is with for a change to the live preset. It writes nothing when
+	// the unit already shows the omen: the unit answers no such write, which
+	// would then be waited for in vain.
+	edit := func(ctx context.Context, shows func(device) bool, fn func(device) error) error {
 		return with(ctx, func(d device) error {
+			if shows(d) {
+				return nil
+			}
 			r.edited() // also now: another command may recall before fn returns
 			defer r.edited()
 			return fn(d)
@@ -113,7 +118,7 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 		Spirits: []*lexmechanic.Spirit{
 			{
 				Name: "scene", Summary: "The active scene of the loaded preset",
-				Sways: []string{"mute", "gate", "bypass", "param", "dirty"}, // all kept per scene
+				Sways: []string{"mute", "gate", "bypass", "param", "dirty"}, // kept per scene, or may be
 				Omen:  lexmechanic.Choice("A", "B", "C", "D", "E", "F", "G", "H"), OmenName: "SCENE",
 				Scan: func(ctx context.Context, _ []string) (string, error) {
 					return read(ctx, func(d device) (string, error) { return d.Scene().String(), nil })
@@ -123,7 +128,12 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 					if err != nil {
 						return err
 					}
-					return with(ctx, func(d device) error { return d.SetScene(ctx, s) })
+					return with(ctx, func(d device) error {
+						if d.Scene() == s {
+							return nil
+						}
+						return d.SetScene(ctx, s)
+					})
 				},
 			},
 			{
@@ -167,7 +177,8 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 					if err != nil {
 						return err
 					}
-					return edit(ctx, func(d device) error { return d.SetOutputMuted(ctx, rw, omen == "on") })
+					return edit(ctx, func(d device) bool { return d.OutputMuted(rw) == (omen == "on") },
+						func(d device) error { return d.SetOutputMuted(ctx, rw, omen == "on") })
 				},
 			},
 			{
@@ -185,7 +196,8 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 					if err != nil {
 						return err
 					}
-					return edit(ctx, func(d device) error { return d.SetNoiseGate(ctx, rw, omen == "on") })
+					return edit(ctx, func(d device) bool { return d.NoiseGate(rw) == (omen == "on") },
+						func(d device) error { return d.SetNoiseGate(ctx, rw, omen == "on") })
 				},
 			},
 			{
@@ -209,7 +221,8 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 					if err != nil {
 						return err
 					}
-					return edit(ctx, func(d device) error { return d.SetBypass(ctx, c, omen == "on") })
+					return edit(ctx, func(d device) bool { b, ok := d.Block(c); return ok && b.Bypassed == (omen == "on") },
+						func(d device) error { return d.SetBypass(ctx, c, omen == "on") })
 				},
 			},
 			{
@@ -245,7 +258,11 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 					if err != nil {
 						return err
 					}
-					return edit(ctx, func(d device) error { return d.SetParameter(ctx, c, index, v) })
+					return edit(ctx, func(d device) bool {
+						b, _ := d.Block(c)
+						now, ok := b.Params[index]
+						return ok && float32(now) == float32(v)
+					}, func(d device) error { return d.SetParameter(ctx, c, index, v) })
 				},
 			},
 			{

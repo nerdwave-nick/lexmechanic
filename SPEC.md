@@ -154,6 +154,10 @@ A cogitator that brings several machine-spirits into their omens MUST set each
 one after those that sway it, and MUST NOT take a swayed one's earlier scan for
 its present omen. The order its master wrote them in doesn't matter.
 
+Sway doesn't tell that a machine-spirit makes others readable or unreadable,
+such as a connection that can be paused: that depends on its omen. Its help
+text SHOULD say so.
+
 Every path in `machine-spirits` MUST exist in `cli`, and `scan` and `enact`
 MUST have the operands above. A cogitator MUST ignore keys it doesn't know.
 

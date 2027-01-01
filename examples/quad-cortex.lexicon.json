@@ -692,6 +692,9 @@
       "enact": [
         "gate",
         "enact"
+      ],
+      "sways": [
+        "dirty"
       ]
     },
     {
@@ -705,6 +708,9 @@
       "enact": [
         "bypass",
         "enact"
+      ],
+      "sways": [
+        "dirty"
       ]
     },
     {
@@ -718,6 +724,9 @@
       "enact": [
         "param",
         "enact"
+      ],
+      "sways": [
+        "dirty"
       ]
     },
     {

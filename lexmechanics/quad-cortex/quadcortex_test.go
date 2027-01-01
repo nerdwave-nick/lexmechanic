@@ -23,6 +23,7 @@ type fakeDevice struct {
 	scene  quadcortex.Scene
 	preset quadcortex.PresetRef
 	dirty  bool
+	writes int
 	// dirtyAfter delays the unsaved-changes flag after a write, as the unit does.
 	dirtyAfter time.Duration
 	muted      map[quadcortex.Row]bool
@@ -75,6 +76,7 @@ func (f *fakeDevice) write(fn func()) error {
 		f.fail = nil
 		return err
 	}
+	f.writes++
 	fn()
 	if f.dirtyAfter > 0 {
 		time.AfterFunc(f.dirtyAfter, func() { defer f.lock()(); f.dirty = true })
@@ -276,6 +278,22 @@ func TestSpiritErrors(t *testing.T) {
 	r2 := testRig(c)
 	if code, _, errOut := invoke(t, r2, cfg, "scene", "scan"); code != 1 || !strings.Contains(errOut, "no Quad Cortex found") {
 		t.Errorf("no unit: %d %q", code, errOut)
+	}
+}
+
+// What the unit shows already is not written again: it would not answer.
+func TestEnactingWhatAlreadyShowsWritesNothing(t *testing.T) {
+	c := &connector{}
+	r, cfg := testRig(c), testConfig(t)
+	for _, args := range [][]string{{"scene", "enact", "H"}, {"mute", "enact", "2B", "off"}, {"gate", "enact", "2A", "on"},
+		{"bypass", "enact", "2B/8", "off"}, {"param", "enact", "2B/8", "1", "0.50"}, {"preset", "enact", "2"}} {
+		if code, _, errOut := invoke(t, r, cfg, args...); code != 0 || c.last().writes != 0 || c.last().Dirty() {
+			t.Errorf("%v = %d %q, %d writes", args, code, errOut, c.last().writes)
+		}
+	}
+	// A block that isn't there is the unit's to refuse, not taken as done.
+	if invoke(t, r, cfg, "mute", "enact", "2B", "on"); c.last().writes != 1 {
+		t.Errorf("%d writes after one change", c.last().writes)
 	}
 }
 
