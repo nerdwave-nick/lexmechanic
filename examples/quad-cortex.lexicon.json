@@ -625,6 +625,13 @@
       "enact": [
         "scene",
         "enact"
+      ],
+      "sways": [
+        "mute",
+        "gate",
+        "bypass",
+        "param",
+        "dirty"
       ]
     },
     {
@@ -648,6 +655,14 @@
           "preset",
           "previous"
         ]
+      ],
+      "sways": [
+        "scene",
+        "mute",
+        "gate",
+        "bypass",
+        "param",
+        "dirty"
       ]
     },
     {
@@ -661,6 +676,9 @@
       "enact": [
         "mute",
         "enact"
+      ],
+      "sways": [
+        "dirty"
       ]
     },
     {

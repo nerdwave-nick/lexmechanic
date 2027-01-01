@@ -101,7 +101,8 @@ for every call by the same binary with the same configuration.
   "machine-spirits": [
     { "path": ["scene"],  "scan": ["scene", "scan"],  "enact": ["scene", "enact"] },
     { "path": ["preset"], "scan": ["preset", "scan"], "enact": ["preset", "enact"],
-      "incantations": [["preset", "next"], ["preset", "previous"]] },
+      "incantations": [["preset", "next"], ["preset", "previous"]],
+      "sways": ["scene", "param"] },
     { "path": ["param"],  "scan": ["param", "scan"],  "enact": ["param", "enact"] },
     { "path": ["dirty"],  "scan": ["dirty", "scan"],
       "omens": { "kind": "choice", "choices": ["yes", "no"] } }
@@ -121,6 +122,7 @@ for every call by the same binary with the same configuration.
 | `machine-spirits[].enact` | its `enact` command, optional |
 | `machine-spirits[].omens` | the omens of a machine-spirit without `enact`, as an nwcli value, optional |
 | `machine-spirits[].incantations` | its incantation commands, optional |
+| `machine-spirits[].sways` | the names of the machine-spirits it sways, optional |
 
 **The command tree is the single source of names and texts.** Titles,
 summaries, descriptions and examples come from `cli`; the lexicon doesn't
@@ -139,6 +141,19 @@ repeat them.
 - A machine-spirit with `scan` but no `enact` MAY declare its omens with
   `omens`. Without it, cogitators treat them as open.
 
+**Sway.** A machine-spirit *sways* another when enacting it, or speaking one
+of its incantations, may change the omen the other shows. Recalling a preset
+brings its own scene, mutes and parameters; a mute changes none of those. A
+lexmechanic SHOULD declare this in `sways`, by the names of the machine-spirits
+swayed, whatever their facets. Sway passes on: if `preset` sways `scene` and
+`scene` sways `mute`, then `preset` sways `mute`. No machine-spirit may sway
+itself, directly or through others, so there is always an order in which each
+is set after everything that sways it.
+
+A cogitator that brings several machine-spirits into their omens MUST set each
+one after those that sway it, and MUST NOT take a swayed one's earlier scan for
+its present omen. The order its master wrote them in doesn't matter.
+
 Every path in `machine-spirits` MUST exist in `cli`, and `scan` and `enact`
 MUST have the operands above. A cogitator MUST ignore keys it doesn't know.
 
@@ -148,7 +163,8 @@ MUST have the operands above. A cogitator MUST ignore keys it doesn't know.
 knows. It writes an **enlistment**, a JSON file named after the
 lexmechanic, into the `lexmechanics` directory of servitor's state:
 
-1. `$SERVITOR_STATE/lexmechanics/<name>.json`, if `SERVITOR_STATE` is set;
+1. `$SERVITOR_STATE/lexmechanics/<name>.json`, if `SERVITOR_STATE` is an
+   absolute path;
 2. otherwise `$XDG_STATE_HOME/servitor/lexmechanics/<name>.json`, if
    `XDG_STATE_HOME` is an absolute path;
 3. otherwise `~/.local/state/servitor/lexmechanics/<name>.json`.
@@ -303,7 +319,8 @@ How servitor can use a lexicon:
   exactly a servitor machine-spirit subject:
   - its omens are the aspects' omens;
   - `scan` (with the facets) is the auspex's scan;
-  - `enact` (with the facets and `{{omen}}`) is the enact words.
+  - `enact` (with the facets and `{{omen}}`) is the enact words;
+  - `sways` tells in which order the rite's subjects are set.
 
   A rite could name the lexmechanic's machine-spirit, and servitor fills in
   the words. Proving and reversion work as for any machine-spirit.

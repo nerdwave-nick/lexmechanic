@@ -113,7 +113,8 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 		Spirits: []*lexmechanic.Spirit{
 			{
 				Name: "scene", Summary: "The active scene of the loaded preset",
-				Omen: lexmechanic.Choice("A", "B", "C", "D", "E", "F", "G", "H"), OmenName: "SCENE",
+				Sways: []string{"mute", "gate", "bypass", "param", "dirty"}, // all kept per scene
+				Omen:  lexmechanic.Choice("A", "B", "C", "D", "E", "F", "G", "H"), OmenName: "SCENE",
 				Scan: func(ctx context.Context, _ []string) (string, error) {
 					return read(ctx, func(d device) (string, error) { return d.Scene().String(), nil })
 				},
@@ -127,7 +128,8 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 			},
 			{
 				Name: "preset", Summary: "The loaded preset's position in its setlist (from 0)",
-				Omen: lexmechanic.Number(nwcli.AtLeast(0).Every(1)), OmenName: "POSITION",
+				Sways: []string{"scene", "mute", "gate", "bypass", "param", "dirty"},
+				Omen:  lexmechanic.Number(nwcli.AtLeast(0).Every(1)), OmenName: "POSITION",
 				Scan: func(ctx context.Context, _ []string) (string, error) {
 					return read(ctx, func(d device) (string, error) {
 						p := d.Preset()
@@ -152,7 +154,7 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 			},
 			{
 				Name: "mute", Summary: "A row's output mute (inputs can't be muted directly; mute the row they run through)",
-				Facets: []lexmechanic.Facet{row}, Omen: onOff, OmenName: "STATE",
+				Facets: []lexmechanic.Facet{row}, Omen: onOff, OmenName: "STATE", Sways: []string{"dirty"},
 				Scan: func(ctx context.Context, f []string) (string, error) {
 					rw, err := cfg.row(f[0])
 					if err != nil {
@@ -170,7 +172,7 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 			},
 			{
 				Name: "gate", Summary: "A row input's noise gate",
-				Facets: []lexmechanic.Facet{row}, Omen: onOff, OmenName: "STATE",
+				Facets: []lexmechanic.Facet{row}, Omen: onOff, OmenName: "STATE", Sways: []string{"dirty"},
 				Scan: func(ctx context.Context, f []string) (string, error) {
 					rw, err := cfg.row(f[0])
 					if err != nil {
@@ -188,7 +190,7 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 			},
 			{
 				Name: "bypass", Summary: "Whether a block is bypassed (on) or enabled (off)",
-				Facets: []lexmechanic.Facet{cell}, Omen: onOff, OmenName: "STATE",
+				Facets: []lexmechanic.Facet{cell}, Omen: onOff, OmenName: "STATE", Sways: []string{"dirty"},
 				Scan: func(ctx context.Context, f []string) (string, error) {
 					c, err := cfg.cell(f[0])
 					if err != nil {
@@ -213,7 +215,7 @@ func program(r *rig, cfg *config) *lexmechanic.Program {
 			{
 				Name: "param", Summary: "A block parameter, normalized to 0..1 (unconfirmed on hardware)",
 				Facets: []lexmechanic.Facet{cell, {Name: "INDEX", Value: lexmechanic.Number(nwcli.Between(0, 63).Every(1))}},
-				Omen:   lexmechanic.Number(nwcli.Between(0, 1)), OmenName: "VALUE",
+				Omen:   lexmechanic.Number(nwcli.Between(0, 1)), OmenName: "VALUE", Sways: []string{"dirty"},
 				Scan: func(ctx context.Context, f []string) (string, error) {
 					c, index, err := cellIndex(cfg, f)
 					if err != nil {

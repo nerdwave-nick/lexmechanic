@@ -20,7 +20,7 @@ func StateDir(dir string) (string, error) {
 	if dir != "" {
 		return dir, nil
 	}
-	if s := os.Getenv("SERVITOR_STATE"); s != "" {
+	if s := os.Getenv("SERVITOR_STATE"); filepath.IsAbs(s) {
 		return s, nil
 	}
 	if x := os.Getenv("XDG_STATE_HOME"); filepath.IsAbs(x) {
