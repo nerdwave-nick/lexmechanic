@@ -42,6 +42,9 @@ type block struct {
 	Model    quadcortex.ModelID
 	Bypassed bool
 	Params   map[int]float64 // value in the active scene, by index
+	// Sources are what a parameter that chooses a sidechain source offers in
+	// this preset, by index, in the unit's order.
+	Sources map[int][]quadcortex.Source
 }
 
 // rig holds the connection to the unit. In the daemon, Run keeps it
@@ -60,6 +63,9 @@ type rig struct {
 	// settle is how long after an edit the unit may take to report that the
 	// preset has unsaved changes (seen: 30–670 ms).
 	settle time.Duration
+	// relist is how long after a block was added or removed the unit may take
+	// to send the new lists of sidechain sources (seen: 570 ms).
+	relist time.Duration
 
 	mu            sync.Mutex
 	dev           device
@@ -76,7 +82,7 @@ type rig struct {
 func newRig(connect func(context.Context) (device, error), logf func(string, ...any)) *rig {
 	return &rig{
 		connect: connect, logf: logf,
-		connectWait: 10 * time.Second, minBackoff: time.Second, maxBackoff: 30 * time.Second, minSession: 10 * time.Second, settle: time.Second,
+		connectWait: 10 * time.Second, minBackoff: time.Second, maxBackoff: 30 * time.Second, minSession: 10 * time.Second, settle: time.Second, relist: 800 * time.Millisecond,
 		changed: make(chan struct{}), acting: make(chan struct{}, 1),
 	}
 }

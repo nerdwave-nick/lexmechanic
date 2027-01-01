@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"math"
 	"strings"
 	"sync"
 	"testing"
@@ -35,6 +36,9 @@ const testModels = `<?xml version="1.0"?><Models><Category id="1" name="Test">
  <Parameter name="DEPTH" type="float" min="-0.80172" max="-0.1124"/>
  <Parameter name="INTERVAL" type="rotarySwitch" min="0" max="2" steps="3" stepNames="-13th,Root,13th"/>
  <Parameter name="BOOST" type="switch" min="0" max="1" steps="2"/>
+</Model>
+<Model id="9" name="Ducker">
+ <Parameter name="SOURCE" type="comboBox" min="0" max="2" steps="3" stepNames="Off,In 1,R1C1" dynamic="true" defaultValue="0"/>
 </Model>
 </Category></Models>`
 
@@ -108,6 +112,106 @@ func TestParamsAreRealValues(t *testing.T) {
 	// A negative value needs no "--".
 	if code, _, errOut := invoke(t, r, cfg, "param", "enact", "2A/4", "threshold", "-60"); code != 0 {
 		t.Errorf("-60 without --: exit %d, %s", code, errOut)
+	}
+}
+
+// A sidechain source goes by the unit's own list for this preset, a block in
+// it by its cell.
+func TestSidechainSources(t *testing.T) {
+	r, cfg, d := withBlocks(t)
+	cell := func(row quadcortex.Row, col quadcortex.Column) quadcortex.Cell {
+		return quadcortex.Cell{Row: row, Column: col}
+	}
+	at := cell(quadcortex.Row1B, 3)
+	d.blocks[at] = block{Cell: at, Model: 9, Params: map[int]float64{0: 0}, Sources: map[int][]quadcortex.Source{0: {
+		{Name: "Off"}, {Name: "Input 1"}, {Name: "Parametric-8", IsBlock: true, Cell: cell(quadcortex.Row1A, 6)},
+		{Name: "Parametric-8", IsBlock: true, Cell: cell(quadcortex.Row1B, 2)}, {Name: "Gain", IsBlock: true, Cell: cell(quadcortex.Row1B, 0)}}}}
+	for omen, wire := range map[string]float64{"Input 1": 0.25, "1A/7": 0.5, "1B/3": 0.75, "1B/1": 1, "Off": 0} {
+		if code, _, errOut := invoke(t, r, cfg, "param", "enact", "1B/4", "source", omen); code != 0 {
+			t.Errorf("%s: exit %d, %s", omen, code, errOut)
+			continue
+		}
+		b, _ := d.Block(at)
+		if _, out, _ := invoke(t, r, cfg, "param", "scan", "1B/4", "source"); out != omen+"\n" || b.Params[0] != wire {
+			t.Errorf("%s: shows %q, travels as %v", omen, out, b.Params[0])
+		}
+	}
+	for omen, want := range map[string]string{
+		"Gain": "SOURCE is one of: Off, Input 1, 1A/7 (Parametric-8), 1B/3 (Parametric-8), 1B/1 (Gain)", "In 1": "SOURCE is one of", "0.5": "SOURCE is one of",
+	} {
+		if code, _, errOut := invoke(t, r, cfg, "param", "enact", "1B/4", "source", omen); code != 2 || !strings.Contains(errOut, want) {
+			t.Errorf("%s: exit %d, %s", omen, code, errOut)
+		}
+	}
+	p := program(r, cfg)
+	got, _ := p.Completers["values"](nwcli.Context{Operands: []string{"1B/4", "source"}})
+	if len(got) != 5 || got[2] != (nwcli.Candidate{Value: "1A/7", Description: "Parametric-8"}) {
+		t.Errorf("offered %+v", got)
+	}
+	// A value made for another list, and no list at all, are told and not guessed.
+	d.blocks[at].Params[0] = 0.3
+	if code, _, errOut := invoke(t, r, cfg, "param", "scan", "1B/4", "source"); code != 1 || !strings.Contains(errOut, "none of the sources") {
+		t.Errorf("between two: exit %d, %s", code, errOut)
+	}
+	d.blocks[at].Params[0] = math.NaN()
+	if code, _, errOut := invoke(t, r, cfg, "param", "scan", "1B/4", "source"); code != 1 || !strings.Contains(errOut, "try again in a moment") {
+		t.Errorf("being read: exit %d, %s", code, errOut)
+	}
+	if code, _, errOut := invoke(t, r, cfg, "param", "enact", "1B/4", "source", "Input 1"); code != 0 {
+		t.Errorf("set while being read: exit %d, %s", code, errOut)
+	}
+	delete(d.blocks[at].Sources, 0)
+	for _, args := range [][]string{{"scan", "1B/4", "source"}, {"enact", "1B/4", "source", "Off"}} {
+		if code, _, errOut := invoke(t, r, cfg, append([]string{"param"}, args...)...); code != 1 || !strings.Contains(errOut, "hasn't told which sources") {
+			t.Errorf("no list, %q: exit %d, %s", args, code, errOut)
+		}
+	}
+}
+
+// A block added on the unit as a source is chosen moves the sources: the one
+// meant is set all the same, or the outcome is told to be unsure.
+func TestASourceThatMovesIsFollowed(t *testing.T) {
+	at := quadcortex.Cell{Row: quadcortex.Row1B, Column: 3}
+	gain := quadcortex.Source{Name: "Gain", IsBlock: true, Cell: quadcortex.Cell{Row: quadcortex.Row1B}}
+	drive := quadcortex.Source{Name: "Drive", IsBlock: true, Cell: quadcortex.Cell{Row: quadcortex.Row1A}}
+	for name, tc := range map[string]struct {
+		after []quadcortex.Source
+		code  int
+	}{
+		"moved":   {[]quadcortex.Source{{Name: "Off"}, {Name: "Input 1"}, drive, gain}, 0},
+		"gone":    {[]quadcortex.Source{{Name: "Off"}, {Name: "Input 1"}}, 3},
+		"unknown": {nil, 3},
+		"as well": {[]quadcortex.Source{{Name: "Off"}, {Name: "Input 1"}, gain}, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, cfg, d := withBlocks(t)
+			d.blocks[at] = block{Cell: at, Model: 9, Params: map[int]float64{0: 0},
+				Sources: map[int][]quadcortex.Source{0: {{Name: "Off"}, {Name: "Input 1"}, gain}}}
+			d.afterWrite = func() {
+				b := d.blocks[at]
+				b.Sources = map[int][]quadcortex.Source{0: tc.after}
+				if tc.after == nil { // the preset is read anew, and the list is back later
+					b.Sources = nil
+				}
+				d.blocks[at] = b
+			}
+			code, _, errOut := invoke(t, r, cfg, "param", "enact", "1B/4", "source", "1B/1")
+			if code != tc.code {
+				t.Fatalf("exit %d, want %d: %s", code, tc.code, errOut)
+			}
+			if code == 0 {
+				if _, out, errOut := invoke(t, r, cfg, "param", "scan", "1B/4", "source"); out != "1B/1\n" {
+					t.Errorf("shows %q %s", out, errOut)
+				}
+			}
+		})
+	}
+	r, cfg, d := withBlocks(t)
+	d.blocks[at] = block{Cell: at, Model: 9, Params: map[int]float64{0: 1}, Sources: map[int][]quadcortex.Source{0: {{Name: "Gain"}, {Name: "Gain"}}}}
+	for _, args := range [][]string{{"scan", "1B/4", "source"}, {"enact", "1B/4", "source", "Gain"}} {
+		if code, _, errOut := invoke(t, r, cfg, append([]string{"param"}, args...)...); code != 1 || !strings.Contains(errOut, "several sources") {
+			t.Errorf("%q: exit %d, %s", args, code, errOut)
+		}
 	}
 }
 

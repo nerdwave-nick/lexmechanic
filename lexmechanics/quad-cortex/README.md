@@ -15,6 +15,7 @@ quad-cortex gate enact 2A off
 quad-cortex bypass enact 2B/8 on
 quad-cortex param enact 2A/4 threshold -63   # dB, as the unit shows it
 quad-cortex param enact 1A/3 mode HP         # a label of a selector
+quad-cortex param enact 1B/4 source 1A/7     # the sidechain follows the block at 1A/7
 quad-cortex dirty scan                  # → no
 quad-cortex connection enact paused     # release the unit for Cortex Control
 ```
@@ -60,9 +61,10 @@ or the labels.
 - A selector takes its label exactly as shown, such as `LP`.
 - A label that begins with a dash and a letter, such as `-Envelope`, needs `--`
   before the operands: `param enact -- 1A/3 mode -Envelope`.
-- For about 40 parameters the scale isn't known, such as the SOURCE of a
-  sidechain. Those stay numbers from 0 to 1, and
-  completion says so.
+- A sidechain SOURCE takes one of the sources the unit offers in the loaded
+  preset: `"Input 1"`, `"Return 1/2"`, or a block by its cell, such as `1A/7`.
+- For about 20 parameters the scale isn't known, such as the FREQ of some filters.
+  Those stay numbers from 0 to 1, and completion says so.
 
 Until v0.2.2, `param` took an INDEX and a number from 0 to 1 for every parameter.
 Rites written then need the real value now.
