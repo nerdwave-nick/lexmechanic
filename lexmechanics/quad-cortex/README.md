@@ -63,8 +63,8 @@ or the labels.
   before the operands: `param enact -- 1A/3 mode -Envelope`.
 - A sidechain SOURCE takes one of the sources the unit offers in the loaded
   preset: `"Input 1"`, `"Return 1/2"`, or a block by its cell, such as `1A/7`.
-- For about 20 parameters the scale isn't known, such as the FREQ of some filters.
-  Those stay numbers from 0 to 1, and completion says so.
+- Where the scale of a parameter isn't known, its value stays a number from 0 to
+  1, and completion says so. In CorOS 4.2.0 that is a single one.
 
 Until v0.2.2, `param` took an INDEX and a number from 0 to 1 for every parameter.
 Rites written then need the real value now.
