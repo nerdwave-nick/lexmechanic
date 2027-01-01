@@ -1,0 +1,16 @@
+post_install() {
+	cat <<'MSG'
+Replug the unit, then as your own user:
+  systemctl --user enable --now quad-cortex   # keep it connected
+  quad-cortex lex enlist                      # tell servitor
+MSG
+}
+
+post_upgrade() {
+	cat <<'MSG'
+Servitor refuses a program that changed since it enlisted, so as your own user:
+  systemctl --user daemon-reload
+  systemctl --user try-restart quad-cortex
+  quad-cortex lex enlist
+MSG
+}

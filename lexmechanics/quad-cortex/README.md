@@ -52,6 +52,30 @@ Quad Cortex, so mute the row the input runs through.
 
 ## Installing
 
+On Arch Linux, pacman installs the program, the daemon's user unit, the udev
+rule and the shell completions, as the package `lexmechanic-quad-cortex`:
+
+```sh
+cd packaging/arch
+makepkg -si
+```
+
+Replug the unit, then, as your own user:
+
+```sh
+systemctl --user enable --now quad-cortex   # keep the unit connected
+quad-cortex lex enlist                      # tell servitor
+```
+
+After an update, run `systemctl --user daemon-reload`, restart the daemon and
+enlist again: servitor refuses a program that changed since it enlisted. Files
+of an earlier installation by hand come before those of the package, so
+remove `~/.local/bin/quad-cortex`,
+`~/.config/systemd/user/quad-cortex.service` and
+`/etc/udev/rules.d/70-quad-cortex.rules` if you have them.
+
+### By hand
+
 ```sh
 go build -o ~/.local/bin/quad-cortex .
 quad-cortex lex enlist                  # tell servitor
@@ -61,13 +85,12 @@ quad-cortex lex completion fish > ~/.config/fish/completions/quad-cortex.fish
 `/dev/hidraw*` is usually root-only. A udev rule gives the seat's user
 access:
 
-```
-# /etc/udev/rules.d/70-quad-cortex.rules
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="152a", ATTRS{idProduct}=="880a", MODE="0660", TAG+="uaccess"
+```sh
+sudo cp contrib/70-quad-cortex.rules /etc/udev/rules.d/
+sudo udevadm control --reload && sudo udevadm trigger
 ```
 
-Then run `sudo udevadm control --reload && sudo udevadm trigger` and replug
-the unit.
+Then replug the unit.
 
 ## The daemon
 
@@ -85,7 +108,7 @@ daemon that holds the connection:
 - Without a daemon, each command connects on its own and disconnects again.
 
 ```sh
-quad-cortex lex serve                   # or: the systemd user unit below
+quad-cortex lex serve                   # or the systemd user unit; the package brings its own
 cp contrib/quad-cortex.service ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now quad-cortex
 ```

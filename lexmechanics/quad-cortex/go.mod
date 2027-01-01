@@ -14,3 +14,6 @@ require (
 )
 
 replace github.com/nerdwave-nick/lexmechanic => ../..
+
+// makepkg works beneath packaging/arch; pkg/ there cannot be read.
+ignore ./packaging

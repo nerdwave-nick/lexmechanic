@@ -1,0 +1,59 @@
+# Builds the quad-cortex lexmechanic from the checkout this PKGBUILD lies in,
+# as it stands:
+#   cd lexmechanics/quad-cortex/packaging/arch && makepkg -si
+
+pkgname=lexmechanic-quad-cortex
+_module=$(realpath "$startdir/../..")
+# 0.2.1.r2.gf65c588 for two commits past v0.2.1. Worked out here rather than in
+# pkgver(), which would rewrite this file and leave the checkout modified.
+pkgver=$(git -C "$_module" describe --long --tags --match 'v*' --abbrev=7 2>/dev/null |
+	sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g')
+pkgrel=1
+pkgdesc='Controls a Neural DSP Quad Cortex (CorOS 4.2.0) over USB, for servitor and the shell'
+arch=('x86_64' 'aarch64')
+url='https://github.com/nerdwave-nick/lexmechanic'
+license=('MIT')
+depends=('glibc')
+makedepends=('go>=2:1.27.0' 'git')
+optdepends=('servitor-mechanicus: rites that set the unit')
+install=quad-cortex.install
+
+prepare() {
+	cd "$_module"
+	export GOPATH="$srcdir/gopath" GOTOOLCHAIN=local
+	# A writable module cache, else makepkg cannot clean src/ afterwards.
+	export GOFLAGS='-modcacherw'
+	go mod download -x
+}
+
+build() {
+	cd "$_module"
+	export GOPATH="$srcdir/gopath" GOTOOLCHAIN=local
+	export CGO_CPPFLAGS="$CPPFLAGS" CGO_CFLAGS="$CFLAGS" CGO_CXXFLAGS="$CXXFLAGS" CGO_LDFLAGS="$LDFLAGS"
+	export GOFLAGS='-buildmode=pie -trimpath -mod=readonly -modcacherw'
+	go build -ldflags "-linkmode=external -X main.version=$pkgver" -o "$srcdir/quad-cortex" .
+
+	local shell
+	for shell in bash zsh fish; do
+		"$srcdir/quad-cortex" lex completion "$shell" >"$srcdir/completion.$shell"
+	done
+	sed 's|%h/.local/bin/|/usr/bin/|; /^#/d' contrib/quad-cortex.service >"$srcdir/quad-cortex.service"
+}
+
+check() {
+	cd "$_module"
+	export GOPATH="$srcdir/gopath" GOTOOLCHAIN=local
+	export GOFLAGS='-mod=readonly -modcacherw'
+	go test ./...
+}
+
+package() {
+	install -Dm0755 "$srcdir/quad-cortex" "$pkgdir/usr/bin/quad-cortex"
+	install -Dm0644 "$srcdir/quad-cortex.service" "$pkgdir/usr/lib/systemd/user/quad-cortex.service"
+	install -Dm0644 "$_module/contrib/70-quad-cortex.rules" "$pkgdir/usr/lib/udev/rules.d/70-quad-cortex.rules"
+	install -Dm0644 "$srcdir/completion.bash" "$pkgdir/usr/share/bash-completion/completions/quad-cortex"
+	install -Dm0644 "$srcdir/completion.zsh" "$pkgdir/usr/share/zsh/site-functions/_quad-cortex"
+	install -Dm0644 "$srcdir/completion.fish" "$pkgdir/usr/share/fish/vendor_completions.d/quad-cortex.fish"
+	install -Dm0644 "$_module/README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
+	install -Dm0644 "$_module/../../LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
