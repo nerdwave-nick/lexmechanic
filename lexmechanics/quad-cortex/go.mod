@@ -3,7 +3,7 @@ module github.com/nerdwave-nick/lexmechanic/lexmechanics/quad-cortex
 go 1.27.0
 
 require (
-	github.com/nerdwave-nick/go-quadcortex/coros4.2.0 v0.3.0
+	github.com/nerdwave-nick/go-quadcortex/coros4.2.0 v0.3.1
 	github.com/nerdwave-nick/lexmechanic v0.0.0
 	github.com/nerdwave-nick/nwcli v0.4.0
 )
